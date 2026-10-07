@@ -147,6 +147,8 @@ const WebsiteHeader = ({
         },
       }}
       className="w-full"
+      data-reader-control="header"
+      data-reader-control-open={isHeaderVisible ? 'true' : 'false'}
       variant={hasTouch && !wasVisible ? 'temporary' : 'persistent'}
       anchor="top"
       disableSwipeToOpen={false}

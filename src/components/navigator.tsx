@@ -146,6 +146,8 @@ export const Navigator = ({
   return (
     <SwipeableDrawer
       ref={ref}
+      data-reader-control="navigator"
+      data-reader-control-open={open ? 'true' : 'false'}
       sx={{
         backgroundColor: isDarkMode ? '#09122C' : 'white',
         color: isDarkMode ? 'white' : 'black',

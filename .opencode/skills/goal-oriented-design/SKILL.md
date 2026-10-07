@@ -57,6 +57,8 @@ prerequisites using the fastest suitable method. A qualifying inventory entry:
 
 For this contract, a **production environment** exercises production implementations and the real required service boundaries. It may be local, CI, staging, or deployed production; it does not mean customer production. An e2e test may not replace a required production dependency with a fake or mock.
 
+The proof inventory is always a current index of stable automated test references, commands, environments, prerequisite/cleanup ownership, and coverage gaps. Never use it as an execution log: exclude dates, historical changes, pass/fail reports, run counts, temporary artifacts, session/tool availability, and source line numbers. Report execution evidence in the task response instead.
+
 Other tests may use fakes and mocks where appropriate; there is no blanket mock ban. Unit tests are regression evidence but can never advance a leaf beyond `untested` by themselves. Split long processes into short independently verifiable transitions; A=>C may be established by A=>B and B=>C when B's identity and contract are asserted. When relying on that decomposition, inventory the transition suites and intermediate identity and contract. UI-only outcomes are proof of product goals, not product goals themselves. Migrations are implementation mechanisms, never product goals.
 
 Libraries have independent lifecycles: each library has its own root goal, leaf hierarchy, test environments, and proof inventory. Map library outcomes to product goals only where appropriate; do not nest technical library details in the product tree.
