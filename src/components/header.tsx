@@ -2,7 +2,7 @@ import { Fragment, useContext, useEffect, useMemo, useRef, useState } from 'reac
 import { useNavigate } from 'react-router-dom';
 import { LibraryContext } from '../context/LibraryContext';
 import { PatreonContext } from '../context/PatreonContext';
-import { Box, SwipeableDrawer, useMediaQuery, useTheme } from '@mui/material';
+import { Box, useMediaQuery, useTheme } from '@mui/material';
 import basicBookData from '../basicBookData';
 import { fetchNotificationSummary } from '../comments/comments-api';
 import { NotificationsModal } from './notifications-modal';
@@ -12,12 +12,10 @@ const navigationButtonClassName = 'bg-[#BE3144] h-11 w-11 flex shrink-0 items-ce
 
 const WebsiteHeader = ({
   isHeaderVisible,
-  setIsHeaderVisible,
   setNavigatorVisible,
   ref,
 }: {
   isHeaderVisible: boolean;
-  setIsHeaderVisible: React.Dispatch<React.SetStateAction<boolean>>;
   setNavigatorVisible: React.Dispatch<React.SetStateAction<boolean>>;
   ref: React.RefObject<HTMLDivElement | null>;
 }) => {
@@ -31,21 +29,12 @@ const WebsiteHeader = ({
   const isPortrait = useMediaQuery('(orientation: portrait)');
   const headerHeight = getHeaderHeightPx({ isPortrait, isLargeScreen });
 
-  const [wasVisible, setWasVisible] = useState(isHeaderVisible);
   const [notificationUnreadCount, setNotificationUnreadCount] = useState(0);
   const [notificationLastCheckedAt, setNotificationLastCheckedAt] = useState(0);
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
   const [modalUnreadCutoff, setModalUnreadCutoff] = useState<number | null>(null);
   const [isAccountMenuOpen, setIsAccountMenuOpen] = useState(false);
   const accountMenuRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    if (isHeaderVisible) setWasVisible(true);
-    else
-      setTimeout(() => {
-        setWasVisible(false);
-      }, 225);
-  }, [isHeaderVisible]);
 
   const isLoggedIn = pContext?.isLoggedIn ?? false;
   const patreonUserId = pContext?.patreonUserId ?? null;
@@ -128,36 +117,30 @@ const WebsiteHeader = ({
 
   return (
     <>
-      <SwipeableDrawer
-      sx={{
-        transition: !isHeaderVisible ? '' : 'all 0.225s ease',
-        width: '100%',
-        height: headerHeight,
-        '& .MuiDrawer-paper': {
-          transition: !isHeaderVisible ? '' : 'all 0.225s ease',
-          height: headerHeight,
-          width: '100%',
+      <Box
+        ref={ref}
+        data-reader-control="header"
+        data-reader-control-open={isHeaderVisible ? 'true' : 'false'}
+        sx={{
+          position: hasTouch && !isHeaderVisible ? 'fixed' : 'relative',
+          top: 0,
           zIndex: 1500,
+          width: '100%',
+          height: headerHeight,
           overflow: 'visible',
           margin: 0,
           border: 0,
-          backgroundColor: '#09122C', // Equivalent to
-          color: '#FFFFFF', // Equivalent to text-white
-          boxShadow: theme.shadows[4], // Equivalent to shadow-md
-        },
-      }}
-      className="w-full"
-      data-reader-control="header"
-      data-reader-control-open={isHeaderVisible ? 'true' : 'false'}
-      variant={hasTouch && !wasVisible ? 'temporary' : 'persistent'}
-      anchor="top"
-      disableSwipeToOpen={false}
-      open={isHeaderVisible}
-      onClose={() => setIsHeaderVisible(false)}
-      onOpen={() => setIsHeaderVisible(true)}
-      swipeAreaWidth={60}
-      ref={ref}
-    >
+          backgroundColor: '#09122C',
+          color: '#FFFFFF',
+          boxShadow: theme.shadows[4],
+          transform: isHeaderVisible ? 'translateY(0)' : 'translateY(-100%)',
+          transition: 'transform 0.225s ease',
+          visibility: isHeaderVisible ? 'visible' : 'hidden',
+          pointerEvents: isHeaderVisible ? 'auto' : 'none',
+        }}
+        className="w-full"
+        aria-hidden={!isHeaderVisible}
+      >
       <Box
         sx={{
           height: headerHeight,
@@ -301,7 +284,7 @@ const WebsiteHeader = ({
           )}
         </div>
       </Box>
-      </SwipeableDrawer>
+      </Box>
       {notificationOwner && modalUnreadCutoff !== null ? (
         <NotificationsModal
           open={isNotificationsOpen}

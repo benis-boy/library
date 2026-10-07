@@ -71,6 +71,18 @@ The local app uses checked-in runtime content and can exercise frontend loading,
 
 The comments client has a hardcoded hosted Netlify function URL in both dev and preview. Comments mutations can change real Upstash-backed data; opening the notification inbox can also POST a mark-checked update, so browsing that UI is not necessarily read-only. Do not attempt comment/reaction/notification actions expecting an isolated test service. There is no configured local OAuth callback, comments endpoint override/proxy, Netlify dev command, isolated Redis database, or disposable test identity in this repository. Running the local function with production Upstash credentials would not isolate its data. Use Storybook mocks for safe frontend interaction checks. A true isolated full-stack test needs explicitly configured test-only auth and comments endpoints, redirect/callback settings, data store, and cleanup before it can be safely documented or run.
 
+### Native iOS reader verification
+
+Chromium touch input and synthetic Storybook events cannot establish behavior involving native Safari scrolling, browser chrome, or interrupted OS gestures. Check these on a physical iPhone/iPad using a deliberately available build; this checklist does not authorize publishing one:
+
+1. Open an unsecured chapter with fresh reader state. Without toggling a mode or closing a menu, scroll down in the chapter. Both app controls should be hidden and content should continue scrolling.
+2. Scroll down and back up to reread text, tap text, and pause/resume scrolling. Neither control should reappear.
+3. Reveal the header from its designated top-edge region, then continue reading downward. Open the navigator deliberately with the header button, select a chapter, and resume reading. On iOS, use the button rather than assuming the browser's left-edge gesture belongs to the app.
+4. Release and interrupt partial top-edge gestures, including a browser/OS interruption. A subsequent gesture beginning in ordinary content must scroll normally without revealing controls or leaving a blocking layer.
+5. With controls hidden, use the reachable Next Chapter button repeatedly. Each destination must load its correct content at the top, preserve hidden controls, and allow continued scrolling through the final published chapter and story-end screen.
+
+Use only reading/navigation actions; do not log in or mutate comments, reactions, or notifications for this check. Device observations supplement automated proof; do not turn the automated proof inventory into a device-test log.
+
 ### Validation evidence (2026-10-01)
 
 - `npm run build` and `npm run lint`: passed.

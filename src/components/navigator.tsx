@@ -34,9 +34,6 @@ const parseLoadContentParams = (raw: string | null): { chapter: string; isPaid: 
 
 const getParamsInsideLoadContentOuterHtml = (link: HTMLAnchorElement) => parseLoadContentParams(link.getAttribute('onclick'));
 
-const isIosNavigatorDevice = (userAgent: string, platform: string, maxTouchPoints: number) =>
-  /iPad|iPhone|iPod/i.test(userAgent) || (platform === 'MacIntel' && maxTouchPoints > 1);
-
 export const Navigator = ({
   open,
   setOpen,
@@ -52,7 +49,6 @@ export const Navigator = ({
   const location = useLocation();
   const { isDarkMode, selectedFont, fontSize } = useContext(ConfigurationContext);
   const hasTouch = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
-  const isIosDevice = isIosNavigatorDevice(navigator.userAgent, navigator.platform, navigator.maxTouchPoints);
   const theme = useTheme();
   const isLargeScreen = useMediaQuery(theme.breakpoints.up('sm'));
   const lContext = useContext(LibraryContext);
@@ -109,6 +105,12 @@ export const Navigator = ({
         return;
       }
 
+      // A chapter selection is an explicit navigation action: close the mobile
+      // overlay so the selected chapter is immediately available to read.
+      if (hasTouch) {
+        setOpen(false);
+      }
+
       const targetRoute = await getReaderRouteForChapter(selectedBookOrDefault, chapter).catch(() =>
         getReaderRoute(selectedBookOrDefault, chapter)
       );
@@ -125,7 +127,7 @@ export const Navigator = ({
 
     window.addEventListener('message', handleMessage);
     return () => window.removeEventListener('message', handleMessage);
-  }, [loadError, location.pathname, navigate, selectedBookOrDefault, setSelectedChapter]);
+  }, [hasTouch, loadError, location.pathname, navigate, selectedBookOrDefault, setOpen, setSelectedChapter]);
 
   useEffect(() => {
     applyFrameSettings();
@@ -167,7 +169,7 @@ export const Navigator = ({
       }}
       variant={hasTouch || !isLargeScreen ? 'temporary' : 'persistent'}
       anchor="left"
-      disableSwipeToOpen={isIosDevice}
+      disableSwipeToOpen
       disableDiscovery
       open={open}
       onClose={() => setOpen(false)}

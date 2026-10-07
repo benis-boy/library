@@ -604,8 +604,8 @@ export const ContinueSecuredChapterAsLoggedInNonSupporter: Story = {
 };
 
 export const TouchNavigatorStartsVisible: Story = {
-  name: '11. Touch navigator starts open and has an accessible toggle',
-  tags: ['navigator-touch-regression', 'navigator-touch-policy-regression'],
+  name: '11. Touch navigator starts closed and has an accessible toggle',
+  tags: ['navigator-touch-regression', 'navigator-touch-policy-regression', 'mobile-reader-g1'],
   args: {
     simulateTouch: true,
     initialHash: getChapterHash(wtdrFirstChapter),
@@ -615,7 +615,7 @@ export const TouchNavigatorStartsVisible: Story = {
     },
   },
   play: async ({ canvas, step, userEvent }) => {
-    await step('Fresh touch mount shows the navigator', async () => {
+    await step('Fresh touch reader mount keeps the navigator closed so content is available', async () => {
       const navigatorFrame = await waitFor(() => {
         const frame = document.querySelector('iframe[title="External HTML"]') as HTMLIFrameElement | null;
         if (!frame?.contentDocument) {
@@ -623,17 +623,11 @@ export const TouchNavigatorStartsVisible: Story = {
         }
         return frame;
       });
-      await expect(navigatorFrame).toBeVisible();
+      await expect(navigatorFrame).not.toBeVisible();
+      await waitFor(() => expect(document.querySelector('[data-reader-control="navigator"]')?.getAttribute('data-reader-control-open')).toBe('false'));
     });
 
-    await step('Closed navigator exposes an accessible portrait toggle and can be reopened by touch swipe', async () => {
-      const backdrop = document.querySelector('.MuiBackdrop-root');
-      if (!(backdrop instanceof HTMLElement)) {
-        throw new Error('The open mobile navigator backdrop was not found.');
-      }
-      await userEvent.click(backdrop);
-
-      await waitFor(() => expect(document.querySelector('iframe[title="External HTML"]')).not.toBeVisible());
+    await step('The accessible toggle can deliberately open the mobile navigator', async () => {
       const navigatorToggle = await canvas.findByRole('button', { name: 'Toggle chapter navigator' });
       await expect(navigatorToggle).toBeVisible();
       await userEvent.click(navigatorToggle);
@@ -646,22 +640,42 @@ export const TouchNavigatorStartsVisible: Story = {
       await userEvent.click(reopenedBackdrop);
       await waitFor(() => expect(document.querySelector('iframe[title="External HTML"]')).not.toBeVisible());
 
-      const swipeArea = await waitFor(() => {
-        const area = document.querySelector('.PrivateSwipeArea-root');
-        if (!(area instanceof HTMLElement)) {
-          throw new Error('The navigator swipe-to-open area was not rendered.');
+      const scroller = document.querySelector<HTMLElement>('.app-scroll-container');
+      if (!scroller) {
+        throw new Error('The reader content scroller was not rendered.');
+      }
+      scroller.scrollTo({ top: 240, behavior: 'auto' });
+      fireEvent.scroll(scroller);
+      await waitFor(() => expect(document.querySelector('[data-reader-control="header"]')?.getAttribute('data-reader-control-open')).toBe('false'));
+
+      const revealSurface = await waitFor(() => {
+        const surface = document.querySelector('[data-reader-reveal-surface="true"]');
+        if (!(surface instanceof HTMLElement)) {
+          throw new Error('The reader edge-reveal surface was not rendered.');
         }
-        return area;
+        return surface;
       });
 
-      const touchAt = (clientX: number) => new Touch({ identifier: 1, target: swipeArea, clientX, clientY: 180 });
+      const touchAt = (clientX: number) => new Touch({ identifier: 1, target: revealSurface, clientX, clientY: 180 });
       const startTouch = touchAt(2);
       const endTouch = touchAt(170);
-      fireEvent.touchStart(swipeArea, { touches: [startTouch], changedTouches: [startTouch] });
-      fireEvent.touchMove(swipeArea, { touches: [endTouch], changedTouches: [endTouch] });
-      fireEvent.touchEnd(swipeArea, { touches: [], changedTouches: [endTouch] });
+      fireEvent.touchStart(revealSurface, { touches: [startTouch], changedTouches: [startTouch] });
+      fireEvent.touchMove(revealSurface, { touches: [endTouch], changedTouches: [endTouch] });
+      fireEvent.touchEnd(revealSurface, { touches: [], changedTouches: [endTouch] });
 
       await waitFor(() => expect(document.querySelector('iframe[title="External HTML"]')).toBeVisible());
+
+      await step('Selecting the already-current chapter closes the navigator for reading', async () => {
+        const openNavigatorFrame = document.querySelector<HTMLIFrameElement>('iframe[title="External HTML"]');
+        const currentChapterLink = Array.from(openNavigatorFrame?.contentDocument?.querySelectorAll<HTMLAnchorElement>('a') ?? [])
+          .find((link) => link.getAttribute('onclick')?.includes('loadContent('));
+        if (!currentChapterLink) {
+          throw new Error('A selectable chapter entry was not found in the navigator iframe.');
+        }
+        fireEvent.click(currentChapterLink);
+        await waitFor(() => expect(document.querySelector('iframe[title="External HTML"]')).not.toBeVisible());
+        await waitFor(() => expect(document.querySelector('[data-reader-control="navigator"]')?.getAttribute('data-reader-control-open')).toBe('false'));
+      });
     });
   },
 };
@@ -694,7 +708,6 @@ export const TouchHomepageStartsVisibleWithoutNavigator: Story = {
 const verifyTouchHeaderControlSizing = async (
   canvas: ReturnType<typeof within>,
   step: StoryPlayContext['step'],
-  userEvent: StoryPlayContext['userEvent'],
   viewport: { width: number; height: number }
 ) => {
   await step(`Runner uses a ${viewport.width}x${viewport.height} portrait viewport`, async () => {
@@ -702,12 +715,8 @@ const verifyTouchHeaderControlSizing = async (
     expect(window.innerHeight).toBe(viewport.height);
   });
 
-  await step('Closing the fresh reader navigator shows the mobile toggle', async () => {
-    const backdrop = document.querySelector('.MuiBackdrop-root');
-    if (!(backdrop instanceof HTMLElement)) {
-      throw new Error('The open mobile navigator backdrop was not found.');
-    }
-    await userEvent.click(backdrop);
+  await step('The fresh reader navigator is closed and the mobile toggle is available', async () => {
+    await waitFor(() => expect(document.querySelector('[data-reader-control="navigator"]')?.getAttribute('data-reader-control-open')).toBe('false'));
     await waitFor(() => expect(document.querySelector('iframe[title="External HTML"]')).not.toBeVisible());
 
     await expect(await canvas.findByRole('button', { name: 'Toggle chapter navigator' })).toBeVisible();
@@ -737,13 +746,13 @@ const verifyTouchHeaderControlSizing = async (
 };
 
 const makeTouchHeaderControlSizingPlay = (viewport: { width: number; height: number }) =>
-  (async ({ canvas, step, userEvent }) => {
-    await verifyTouchHeaderControlSizing(canvas, step, userEvent, viewport);
+  (async ({ canvas, step }) => {
+    await verifyTouchHeaderControlSizing(canvas, step, viewport);
   }) satisfies StoryPlay;
 
 export const TouchHeaderControlsMatchAt375x812: Story = {
   name: '13. Touch header controls match at 375x812',
-  tags: ['navigator-touch-regression'],
+  tags: ['navigator-touch-regression', 'mobile-reader-g1'],
   args: {
     simulateTouch: true,
     initialHash: getChapterHash(wtdrFirstChapter),
@@ -757,7 +766,7 @@ export const TouchHeaderControlsMatchAt375x812: Story = {
 
 export const TouchHeaderControlsMatchAt390x844: Story = {
   name: '14. Touch header controls match at 390x844',
-  tags: ['navigator-touch-regression'],
+  tags: ['navigator-touch-regression', 'mobile-reader-g1'],
   args: {
     simulateTouch: true,
     initialHash: getChapterHash(wtdrFirstChapter),

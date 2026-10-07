@@ -11,6 +11,7 @@ import { DEFAULT_BOOK, getReaderRoute, parseReaderRoute } from './context/Librar
 import { LibraryProvider } from './context/LibraryProvider';
 import { PatreonProvider } from './context/PatreonProvider';
 import { setReaderScroll } from './storage/appStorage';
+import { useReaderEdgeReveal } from './hooks/useReaderEdgeReveal';
 
 const Homepage = lazy(() => import('./components/homepage').then((module) => ({ default: module.Homepage })));
 const GalleryPage = lazy(() =>
@@ -38,11 +39,22 @@ export function InnerApp() {
   const isReaderRoute = location.pathname.startsWith('/reader/');
   const isGalleryRoute = location.pathname === ROUTE_PATHS.gallery;
   const hasTouch = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
+  const isIosDevice = /iPad|iPhone|iPod/i.test(navigator.userAgent) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   const [isHeaderVisible, setIsHeaderVisible] = useState(true);
-  const [isNavigatorVisible, setIsNavigatorVisible] = useState(() => !hasTouch || isReaderRoute);
+  const [isNavigatorVisible, setIsNavigatorVisible] = useState(() => !hasTouch);
   const [galleryTagOptions, setGalleryTagOptions] = useState<GalleryTagOption[]>([]);
+  const previousReaderRouteRef = useRef(isReaderRoute);
+
+  useEffect(() => {
+    if (previousReaderRouteRef.current && !isReaderRoute) {
+      setIsHeaderVisible(true);
+    }
+    previousReaderRouteRef.current = isReaderRoute;
+  }, [isReaderRoute]);
 
   const scrollerRef = useRef<HTMLDivElement>(null);
+  const appRootRef = useRef<HTMLDivElement>(null);
   const drawerRef = useRef<HTMLDivElement>(null);
   const headerRef = useRef<HTMLDivElement>(null);
   const lastScrollY = useRef(0);
@@ -91,6 +103,16 @@ export function InnerApp() {
     [activeReaderRoute, saveReaderScrollNow]
   );
 
+  const revealHeader = useCallback(() => setIsHeaderVisible(true), []);
+  const revealNavigator = useCallback(() => setIsNavigatorVisible(true), []);
+  const edgeRevealHandlers = useReaderEdgeReveal({
+    rootRef: appRootRef,
+    enabled: hasTouch && isReaderRoute && !isHeaderVisible && !isNavigatorVisible,
+    allowNavigator: !isIosDevice,
+    onRevealHeader: revealHeader,
+    onRevealNavigator: revealNavigator,
+  });
+
   const [drawerWidth, setDrawerWidth] = useState(0);
   useEffect(() => {
     if (drawerRef.current) {
@@ -132,6 +154,9 @@ export function InnerApp() {
       if (y > previousY) {
         if (isReaderRoute) {
           setIsHeaderVisible(false);
+          if (hasTouch) {
+            setIsNavigatorVisible(false);
+          }
         }
       } else if (y < previousY && !nearBottomClamp) {
         if (!hasTouch) {
@@ -174,11 +199,10 @@ export function InnerApp() {
   }, [saveReaderScrollNow]);
 
   return (
-    <div className="w-full h-full">
+    <div ref={appRootRef} className="w-full h-full" data-reader-reveal-surface="true" {...edgeRevealHandlers}>
       <WebsiteHeader
         isHeaderVisible={isHeaderVisible}
         setNavigatorVisible={setIsNavigatorVisible}
-        setIsHeaderVisible={setIsHeaderVisible}
         ref={headerRef}
       />
       {isGalleryRoute ? (

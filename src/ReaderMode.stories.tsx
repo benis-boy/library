@@ -146,18 +146,6 @@ const scrollTo = async (top: number) => {
   return scroller;
 };
 
-const hideNavigatorThroughBackdrop = async (userEvent: UserEvent) => {
-  if (getControl('navigator').dataset.readerControlOpen === 'false') {
-    return;
-  }
-  const backdrop = document.querySelector<HTMLElement>('.MuiBackdrop-root');
-  if (!backdrop) {
-    throw new Error('The open mobile navigator backdrop was not rendered.');
-  }
-  await userEvent.click(backdrop);
-  await expectControls(true, false);
-};
-
 const hideHeaderByScrollingDown = async () => {
   const scroller = await scrollTo(260);
   await expectControls(false, getControl('navigator').dataset.readerControlOpen === 'true');
@@ -303,25 +291,61 @@ const dispatchTouchGesture = async (
   fireEvent[canceled ? 'touchCancel' : 'touchEnd'](target, { touches: [], changedTouches: [endTouch] });
 };
 
-const findSwipeArea = async (control: 'header' | 'navigator') =>
+const findRevealSurface = async (control: 'header' | 'navigator') =>
   waitFor(() => {
-    const areas = Array.from(document.querySelectorAll<HTMLElement>('.PrivateSwipeArea-root, .MuiSwipeArea-root'));
-    const area = areas.find((candidate) => {
-      const rect = candidate.getBoundingClientRect();
-      return control === 'header'
-        ? rect.top <= 2 && rect.height > 0 && rect.height <= 70
-        : rect.left <= 2 && rect.width > 0 && rect.width <= 70;
-    });
-    if (!area) {
-      throw new Error(`The ${control} designated swipe-to-open region was not rendered.`);
+    const surface = document.querySelector<HTMLElement>('[data-reader-reveal-surface="true"]');
+    if (!surface) {
+      throw new Error(`The reader ${control} edge-reveal surface was not rendered.`);
     }
-    return area;
+    return surface;
   }, { timeout: 5000 });
 
-const closeStartingNavigator = async (userEvent: UserEvent) => {
-  await hideNavigatorThroughBackdrop(userEvent);
-  await hideHeaderByScrollingDown();
+const enterReaderModeNaturally = async () => {
+  // Touch readers start with the navigator closed. Enter reading by scrolling
+  // the chapter naturally; no control toggle or manual dismissal is required.
+  await scrollTo(260);
   await expectControls(false, false);
+};
+
+export const NaturalReadingEntryHidesControls: Story = {
+  tags: ['mobile-reader-g1'],
+  play: async () => {
+    const cleanup = await prepareReaderMode();
+    try {
+      await expectControls(true, false, 'Before the first reading scroll');
+      const initialTop = getScroller().scrollTop;
+      const firstDownwardTop = (await scrollTo(260)).scrollTop;
+      expect(firstDownwardTop).toBeGreaterThan(initialTop);
+      await expectControls(false, false, 'After naturally entering reading with a downward content scroll');
+    } finally {
+      await cleanup();
+    }
+  },
+};
+
+export const LeavingReadingRestoresControls: Story = {
+  tags: ['mobile-reader-g1'],
+  play: async ({ userEvent }) => {
+    // Add an app-owned Home history entry first. Going Back below must leave
+    // the reader hash route, not navigate Storybook's own iframe history.
+    window.history.pushState(window.history.state, document.title, window.location.href);
+    const cleanup = await prepareReaderMode();
+    try {
+      await enterReaderModeNaturally();
+      await expectControls(false, false, 'Before leaving the hidden reader');
+
+      window.history.back();
+      await waitFor(() => expect(window.location.hash).toBe('#/'));
+      await expectControls(true, false, 'After browser Back leaves the reader route');
+
+      const navigatorToggle = within(document.body).getByRole('button', { name: 'Toggle chapter navigator' });
+      await expect(navigatorToggle).toBeVisible();
+      await userEvent.click(navigatorToggle);
+      await expectControls(true, true, 'After deliberately opening the navigator from the library');
+    } finally {
+      await cleanup();
+    }
+  },
 };
 
 export const OrdinaryReadingKeepsHiddenControlsHidden: Story = {
@@ -329,7 +353,7 @@ export const OrdinaryReadingKeepsHiddenControlsHidden: Story = {
   play: async ({ canvas, userEvent }) => {
     const cleanup = await prepareReaderMode();
     try {
-      await closeStartingNavigator(userEvent);
+      await enterReaderModeNaturally();
 
       const scroller = getScroller();
       const downwardPosition = (await scrollTo(640)).scrollTop;
@@ -363,7 +387,7 @@ export const RevealGesturesRequireDesignatedOrigins: Story = {
   play: async ({ userEvent, step }) => {
     const cleanup = await prepareReaderMode();
     try {
-      await closeStartingNavigator(userEvent);
+      await enterReaderModeNaturally();
 
       await step('An equivalent swipe beginning in ordinary content does not reveal controls', async () => {
         const scroller = getScroller();
@@ -377,11 +401,32 @@ export const RevealGesturesRequireDesignatedOrigins: Story = {
         await expectControls(false, false);
       });
 
+      await step('A designated navigator gesture that starts inside the reader iframe is recognized', async () => {
+        const iframe = document.querySelector<HTMLIFrameElement>('iframe[title="Embedded Content"]');
+        const iframeBody = iframe?.contentDocument?.body;
+        if (!iframe || !iframeBody) {
+          throw new Error('The embedded chapter iframe was not ready for an edge gesture.');
+        }
+        const frameRect = iframe.getBoundingClientRect();
+        const localStart = { x: 20 - frameRect.left, y: 280 - frameRect.top };
+        await dispatchTouchGesture(
+          iframeBody,
+          localStart,
+          { x: localStart.x + 240, y: localStart.y }
+        );
+        await expectControls(false, true, 'After a left-edge gesture originating inside chapter content');
+        const backdrop = document.querySelector<HTMLElement>('.MuiBackdrop-root');
+        if (!backdrop) {
+          throw new Error('The intentionally opened navigator backdrop was not rendered.');
+        }
+        await userEvent.click(backdrop);
+        await expectControls(false, false, 'After closing the navigator revealed from the chapter iframe');
+      });
+
       await step('Starting at the header edge reveals the header', async () => {
-        const topSwipeArea = await findSwipeArea('header');
-        const bounds = topSwipeArea.getBoundingClientRect();
-        const start = { x: bounds.left + bounds.width / 2, y: bounds.top + 2 };
-        await dispatchTouchGesture(topSwipeArea, start, { x: start.x, y: start.y + 180 });
+        const surface = await findRevealSurface('header');
+        const start = { x: 180, y: 2 };
+        await dispatchTouchGesture(surface, start, { x: start.x, y: start.y + 180 });
         await expectControlOpen('header');
         expect(getControl('navigator').dataset.readerControlOpen).toBe('false');
       });
@@ -395,10 +440,9 @@ export const RevealGesturesRequireDesignatedOrigins: Story = {
       });
 
       await step('Starting at the navigator edge reveals only the navigator', async () => {
-        const leftSwipeArea = await findSwipeArea('navigator');
-        const bounds = leftSwipeArea.getBoundingClientRect();
-        const start = { x: bounds.left + 2, y: bounds.top + bounds.height / 2 };
-        await dispatchTouchGesture(leftSwipeArea, start, { x: start.x + 240, y: start.y });
+        const surface = await findRevealSurface('navigator');
+        const start = { x: 2, y: 280 };
+        await dispatchTouchGesture(surface, start, { x: start.x + 240, y: start.y });
         await expectControlOpen('navigator');
         expect(getControl('header').dataset.readerControlOpen).toBe('false');
       });
@@ -410,13 +454,13 @@ export const RevealGesturesRequireDesignatedOrigins: Story = {
 
 export const ReleasedOrCanceledGesturesLeaveReadingUsable: Story = {
   tags: ['mobile-reader-g1'],
-  play: async ({ userEvent }) => {
+  play: async () => {
     const cleanup = await prepareReaderMode();
     try {
-      await closeStartingNavigator(userEvent);
+      await enterReaderModeNaturally();
 
-      const topSwipeArea = await findSwipeArea('header');
-      await dispatchTouchGesture(topSwipeArea, { x: 180, y: 2 }, { x: 180, y: 8 }, true);
+      const surface = await findRevealSurface('header');
+      await dispatchTouchGesture(surface, { x: 180, y: 2 }, { x: 180, y: 8 }, true);
       await expectControls(false, false, 'After canceled header touch');
 
       const scroller = getScroller();
@@ -435,13 +479,13 @@ export const ReleasedOrCanceledGesturesLeaveReadingUsable: Story = {
 
 export const NavigatorCancellationLeavesReadingUsable: Story = {
   tags: ['mobile-reader-g1'],
-  play: async ({ userEvent }) => {
+  play: async () => {
     const cleanup = await prepareReaderMode();
     try {
-      await closeStartingNavigator(userEvent);
+      await enterReaderModeNaturally();
 
-      const leftSwipeArea = await findSwipeArea('navigator');
-      await dispatchTouchGesture(leftSwipeArea, { x: 2, y: 280 }, { x: 8, y: 280 }, true);
+      const surface = await findRevealSurface('navigator');
+      await dispatchTouchGesture(surface, { x: 2, y: 280 }, { x: 8, y: 280 }, true);
       await expectControls(false, false, 'After canceled navigator touch');
 
       const scroller = getScroller();
@@ -458,13 +502,13 @@ export const NavigatorCancellationLeavesReadingUsable: Story = {
 
 export const ReleasedGesturesLeaveReadingUsable: Story = {
   tags: ['mobile-reader-g1'],
-  play: async ({ userEvent }) => {
+  play: async () => {
     const cleanup = await prepareReaderMode();
     try {
-      await closeStartingNavigator(userEvent);
+      await enterReaderModeNaturally();
 
-      const topSwipeArea = await findSwipeArea('header');
-      await dispatchTouchGesture(topSwipeArea, { x: 180, y: 2 }, { x: 180, y: 190 });
+      const surface = await findRevealSurface('header');
+      await dispatchTouchGesture(surface, { x: 180, y: 2 }, { x: 180, y: 190 });
       await expectControlOpen('header');
       expect(getControl('navigator').dataset.readerControlOpen).toBe('false');
 
@@ -496,7 +540,7 @@ export const NextChapterLandsAtTopEvenForAVisitedChapter: Story = {
     }
     const cleanup = await prepareReaderMode(first);
     try {
-      await closeStartingNavigator(userEvent);
+      await enterReaderModeNaturally();
       await scrollTo(340);
       await nextChapter(first, second, userEvent);
 
@@ -541,7 +585,7 @@ export const NextChapterTraversesTheCompleteStoryWithControlsHidden: Story = {
     }
     const cleanup = await prepareReaderMode(readerModeChapters[0]);
     try {
-      await closeStartingNavigator(userEvent);
+      await enterReaderModeNaturally();
       let current = readerModeChapters[0];
       for (const next of readerModeChapters.slice(1)) {
         await scrollTo(360);
