@@ -1,4 +1,4 @@
-import sourceManifest from '../../book-data/WtDR_raw/WtDR_chapters.json';
+import sourceManifest from '../../public/navigation-data/WtDR_chapters.json';
 import type { SourceType } from '../constants';
 import { toThreadLocationKey } from '../comments/dataModel';
 import type { MockCommentsApiState } from './commentsApiMock';
