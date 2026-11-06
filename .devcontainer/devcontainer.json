@@ -1,0 +1,15 @@
+{
+  "name": "Library source development",
+  "build": {
+    "dockerfile": "Dockerfile",
+    "context": "."
+  },
+  "remoteUser": "vscode",
+  "postCreateCommand": "bash .devcontainer/setup.sh",
+  "forwardPorts": [5173, 6006, 6007],
+  "portsAttributes": {
+    "5173": { "label": "Vite app", "onAutoForward": "notify" },
+    "6006": { "label": "Storybook", "onAutoForward": "notify" },
+    "6007": { "label": "Storybook interaction runner", "onAutoForward": "silent" }
+  }
+}

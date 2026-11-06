@@ -1,0 +1,3 @@
+# The image needs only its Dockerfile, not workspace files or credentials.
+**
+!Dockerfile

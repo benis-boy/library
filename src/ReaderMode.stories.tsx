@@ -350,7 +350,7 @@ export const LeavingReadingRestoresControls: Story = {
 
 export const OrdinaryReadingKeepsHiddenControlsHidden: Story = {
   tags: ['mobile-reader-g1'],
-  play: async ({ canvas, userEvent }) => {
+  play: async ({ canvas }) => {
     const cleanup = await prepareReaderMode();
     try {
       await enterReaderModeNaturally();

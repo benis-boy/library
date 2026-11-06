@@ -2,6 +2,7 @@ import { ReactNode, useCallback, useEffect, useState } from 'react';
 import { MembershipData, PatreonContext, PatreonVerifierResponseBody } from './PatreonContext';
 import { SourceType } from '../constants';
 import { APP_STORAGE_CLEARED_EVENT } from '../localStorageReset';
+import { LOCAL_DEV_AUTH_PATH, isLocalDevToken } from './localDevAuth.mjs';
 import {
   clearPendingPatreonLogin,
   clearStoredPatreonToken,
@@ -27,20 +28,15 @@ const isReaderHash = (value: string | null | undefined): value is string => type
 const isLocalDevLoginEnabled = () => import.meta.env.DEV && /^(localhost|127\.0\.0\.1)$/i.test(window.location.hostname);
 
 const loadLocalDevToken = async (): Promise<PatreonVerifierResponseBody | null> => {
-  if (!isLocalDevLoginEnabled()) {
-    return null;
-  }
-
   try {
-    const module = await import('../../admin.secret?raw');
-    const raw = typeof module.default === 'string' ? module.default : null;
-    if (!raw) {
+    const response = await fetch(LOCAL_DEV_AUTH_PATH, { cache: 'no-store' });
+    if (!response.ok) {
       return null;
     }
 
-    return JSON.parse(raw) as PatreonVerifierResponseBody;
-  } catch (error) {
-    console.error('Error loading local dev admin login:', error);
+    const token: unknown = await response.json();
+    return isLocalDevToken(token) ? token : null;
+  } catch {
     return null;
   }
 };
@@ -149,6 +145,7 @@ export const PatreonProvider = ({ children }: { children: ReactNode }) => {
       void loadLocalDevToken()
         .then((token) => {
           if (!token) {
+            console.warn('Local development login is unavailable: no valid optional admin.secret token was found.');
             return;
           }
 

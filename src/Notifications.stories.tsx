@@ -1,8 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, waitFor, within } from 'storybook/test';
 import './index.css';
-import pssjManifest from '../book-data/PSSJ_raw/PSSJ_chapters.json';
-import sowbManifest from '../book-data/SoWB_raw/SoWB_chapters.json';
 import type { CommentNotification } from './comments/comments-api';
 import type { Comment, CommentId, PageLocationId, Thread, ThreadLocationId } from './comments/dataModel';
 import { toThreadLocationKey } from './comments/dataModel';
@@ -10,9 +8,10 @@ import { createParagraphLocation, type Paragraph } from './comments/paragraph-co
 import type { SourceType } from './constants';
 import { FullAppHarness } from './storybook/FullAppHarness';
 import type { MockCommentsApiState } from './storybook/commentsApiMock';
+import { getStorybookChapterSourceUrl, storybookBookFixtures } from './storybook/bookFixtures';
 
 type ChapterManifestEntry = {
-  chapterId?: string;
+  chapterId: string;
   chapter: string;
   title: string;
   isSecured: boolean;
@@ -36,24 +35,8 @@ const MAIN_IMAGE_URL = 'https://example.com/storybook-main-comment.png';
 const PARENT_IMAGE_URL = 'https://example.com/storybook-parent-comment.png';
 
 const chapterManifests: Record<'PSSJ' | 'SoWB', ChapterManifest> = {
-  PSSJ: pssjManifest as ChapterManifest,
-  SoWB: sowbManifest as ChapterManifest,
-};
-
-const encodePathSegments = (value: string) =>
-  value
-    .split('/')
-    .map((segment) => encodeURIComponent(segment))
-    .join('/');
-
-const getChapterSourceFileUrl = (book: SourceType, chapterPath: string) => {
-  const normalizedChapterPath = chapterPath.replace(/\\/g, '/');
-  const expectedPrefix = `${book}/`;
-  if (!normalizedChapterPath.startsWith(expectedPrefix)) {
-    throw new Error(`Unexpected chapter path for ${book}: ${chapterPath}`);
-  }
-
-  return `/storybook-book-data/${book}_raw/${encodePathSegments(normalizedChapterPath.slice(expectedPrefix.length))}`;
+  PSSJ: { bookId: 'PSSJ', chapters: storybookBookFixtures.PSSJ },
+  SoWB: { bookId: 'SoWB', chapters: storybookBookFixtures.SoWB },
 };
 
 const getStoryChapter = (book: 'PSSJ' | 'SoWB', index: number): StoryChapter => {
@@ -66,7 +49,7 @@ const getStoryChapter = (book: 'PSSJ' | 'SoWB', index: number): StoryChapter => 
     book,
     chapterId: entry.chapterId,
     chapterPath: entry.chapter,
-    sourceFileUrl: getChapterSourceFileUrl(book, entry.chapter),
+    sourceFileUrl: getStorybookChapterSourceUrl(book, entry.chapter),
   };
 };
 
@@ -415,6 +398,7 @@ const meta = {
   parameters: {
     layout: 'fullscreen',
   },
+  tags: ['source-only-fixture-regression'],
   args: {
     initialHash: getReaderHash(pssjFirstChapter),
     isLoggedIn: true,

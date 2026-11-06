@@ -16,12 +16,13 @@
 - Backend/API implementations are Netlify functions at `netlify/functions/patreon-oauth/patreon-oauth.js` and `netlify/functions/comments/comments.js`. The frontend comments client uses a hardcoded hosted function URL; local function code does not by itself provide a local comments service or prove its deployed configuration.
 
 ## Commands (root)
+- For a source-only Linux development environment, reopen the repository in its devcontainer; setup and a safe next-session verification handoff are documented in `docs/development-and-release.md`.
 - `npm run dev` - Vite dev server.
 - `npm run dev:browser` - Vite dev server with browser auto-open.
 - `npm run build` - `tsc -b && vite build` (typecheck + production bundle).
 - `npm run lint` - ESLint run.
 - `npm run deploy` - publishes `dist/` with `gh-pages` (runs `predeploy` -> `npm run build`).
-- `npm run test-storybook` - builds Storybook and runs interaction tests through `scripts/run-storybook-tests.ps1`. `-ExtraArgs` forwards runner options, but exact-title/path scoping has a known CLI/PowerShell quoting gap; see `docs/development-and-release.md` before selecting verification.
+- `npm run test-storybook` - portable Node runner builds Storybook and runs interactions on loopback port 6007; use `--port <number>` to select a different port. Requires Node/npm dependencies and an installed Playwright browser. The legacy Windows-only PowerShell runner remains available as `npm run test-storybook:windows`; see `docs/development-and-release.md` for browser setup and runner argument forwarding.
 - There is no root unit-test or backend-test script. Focused Node tests can be run directly with `node --test` against the relevant `*.test.cjs` file.
 
 ## Storybook testing
@@ -77,7 +78,7 @@
 ## Netlify and secrets
 - Netlify function currently reads `NETLIFY_SECRET_PASSWORD`, `WTDR_SECRET_PASSWORD`, and `SOWB_SECRET_PASSWORD`.
 - `deployment/deploy-netlify.ps1` force-pushes `origin/netlify`; treat it as a deliberate release action.
-- Secret files are gitignored (`secret.txt`, `*_secret.txt`).
+- Deployment encryption secret files are gitignored (`secret.txt`, `*_secret.txt`); they remain required when encrypting secured book content. The separate optional `admin.secret` local Patreon login fixture is served only by Vite's loopback development middleware and is not part of production builds.
 
 ## Adding/changing book IDs
 - Book IDs are centralized in `src/constants.tsx` (`SourceType`, `SourceTypes`).

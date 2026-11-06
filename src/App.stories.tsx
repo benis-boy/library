@@ -1,16 +1,14 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, fireEvent, waitFor, within } from 'storybook/test';
 import './index.css';
-import pssjManifest from '../book-data/PSSJ_raw/PSSJ_chapters.json';
-import sowbManifest from '../book-data/SoWB_raw/SoWB_chapters.json';
-import wtdrManifest from '../book-data/WtDR_raw/WtDR_chapters.json';
 import basicBookData from './basicBookData.json';
 import type { SourceType } from './constants';
 import { FullAppHarness } from './storybook/FullAppHarness';
 import { clearChapterMetadataCache } from './context/LibraryContext';
+import { getStorybookChapterManifest, getStorybookChapterSourceUrl } from './storybook/bookFixtures';
 
 type ChapterManifestEntry = {
-  chapterId?: string;
+  chapterId: string;
   chapter: string;
   title: string;
   isSecured: boolean;
@@ -48,28 +46,12 @@ const SOWB_BOOK_TITLE = getBookTitle('SoWB');
 const chapterFirstParagraphCache = new Map<string, Promise<string>>();
 
 const chapterManifests: Record<SourceType, ChapterManifest> = {
-  PSSJ: pssjManifest as ChapterManifest,
-  WtDR: wtdrManifest as ChapterManifest,
-  SoWB: sowbManifest as ChapterManifest,
+  PSSJ: getStorybookChapterManifest('PSSJ'),
+  WtDR: getStorybookChapterManifest('WtDR'),
+  SoWB: getStorybookChapterManifest('SoWB'),
 };
 
 const normalizeText = (value: string) => value.replace(/\s+/g, ' ').trim();
-
-const encodePathSegments = (value: string) =>
-  value
-    .split('/')
-    .map((segment) => encodeURIComponent(segment))
-    .join('/');
-
-const getChapterSourceFileUrl = (book: SourceType, chapterPath: string) => {
-  const normalizedChapterPath = chapterPath.replace(/\\/g, '/');
-  const expectedPrefix = `${book}/`;
-  if (!normalizedChapterPath.startsWith(expectedPrefix)) {
-    throw new Error(`Unexpected chapter path for ${book}: ${chapterPath}`);
-  }
-
-  return `/storybook-book-data/${book}_raw/${encodePathSegments(normalizedChapterPath.slice(expectedPrefix.length))}`;
-};
 
 const getFirstParagraphFromHtml = (html: string) => {
   const documentFragment = new DOMParser().parseFromString(html, 'text/html');
@@ -101,7 +83,7 @@ const getChapterFirstParagraph = async (chapter: StoryChapter) => {
 };
 
 const buildStoryChapter = (book: SourceType, entry: ChapterManifestEntry): StoryChapter => {
-  const chapterId = entry.chapterId?.trim();
+  const chapterId = entry.chapterId.trim();
   if (!chapterId) {
     throw new Error(`Missing chapterId for ${book}: ${entry.title}`);
   }
@@ -112,7 +94,7 @@ const buildStoryChapter = (book: SourceType, entry: ChapterManifestEntry): Story
     chapterPath: entry.chapter,
     title: entry.title.trim(),
     isSecured: entry.isSecured === true,
-    sourceFileUrl: getChapterSourceFileUrl(book, entry.chapter),
+    sourceFileUrl: getStorybookChapterSourceUrl(book, entry.chapter),
   };
 };
 
@@ -122,10 +104,10 @@ const storyChaptersByBook: Record<SourceType, StoryChapter[]> = {
   SoWB: chapterManifests.SoWB.chapters.map((entry) => buildStoryChapter('SoWB', entry)),
 };
 
-const getStoryChapterByIndex = (book: SourceType, index: number) => {
-  const chapter = storyChaptersByBook[book][index];
+const getStoryChapterById = (book: SourceType, chapterId: string) => {
+  const chapter = storyChaptersByBook[book].find((entry) => entry.chapterId === chapterId);
   if (!chapter) {
-    throw new Error(`Missing chapter ${index + 1} for ${book}.`);
+    throw new Error(`Missing Storybook chapter ${chapterId} for ${book}.`);
   }
 
   return chapter;
@@ -140,13 +122,13 @@ const getFirstSecuredStoryChapter = (book: SourceType) => {
   return chapter;
 };
 
-const pssjFirstChapter = getStoryChapterByIndex('PSSJ', 0);
-const pssjSecondChapter = getStoryChapterByIndex('PSSJ', 1);
-const sowbFirstChapter = getStoryChapterByIndex('SoWB', 0);
-const sowbSecondChapter = getStoryChapterByIndex('SoWB', 1);
-const wtdrFirstChapter = getStoryChapterByIndex('WtDR', 0);
-const wtdrSecondChapter = getStoryChapterByIndex('WtDR', 1);
-const wtdrThirdChapter = getStoryChapterByIndex('WtDR', 2);
+const pssjFirstChapter = getStoryChapterById('PSSJ', '41b0db3f');
+const pssjSecondChapter = getStoryChapterById('PSSJ', '6f78ef97');
+const sowbFirstChapter = getStoryChapterById('SoWB', '5834f88d');
+const sowbSecondChapter = getStoryChapterById('SoWB', '3bc825ba');
+const wtdrFirstChapter = getStoryChapterById('WtDR', '0f785afd');
+const wtdrSecondChapter = getStoryChapterById('WtDR', '88683d56');
+const wtdrThirdChapter = getStoryChapterById('WtDR', 'ad64c490');
 const wtdrFirstSecuredChapter = getFirstSecuredStoryChapter('WtDR');
 
 const getTileByHeading = async (canvas: ReturnType<typeof within>, title: string) => {
@@ -344,6 +326,7 @@ const meta = {
   parameters: {
     layout: 'fullscreen',
   },
+  tags: ['source-only-fixture-regression'],
   args: {
     initialHash: '#/',
     isLoggedIn: true,

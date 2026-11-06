@@ -12,10 +12,11 @@
     "preview": "vite preview",
     "storybook": "storybook dev -p 6006",
     "build-storybook": "storybook build",
-    "test-storybook": "powershell -ExecutionPolicy Bypass -File scripts/run-storybook-tests.ps1",
-    "test:e2e:mobile-reader": "node scripts/run-mobile-reader-e2e.cjs",
+    "test-storybook": "node scripts/run-storybook-tests.mjs",
+    "test-storybook:windows": "powershell -ExecutionPolicy Bypass -File scripts/run-storybook-tests.ps1",
     "predeploy": "npm run build",
-    "deploy": "gh-pages -d dist"
+    "deploy": "gh-pages -d dist",
+    "test:e2e:mobile-reader": "node scripts/run-mobile-reader-e2e.cjs"
   },
   "dependencies": {
     "@emotion/react": "^11.14.0",

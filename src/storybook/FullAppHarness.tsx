@@ -1,6 +1,5 @@
 import { useContext, useLayoutEffect, useState } from 'react';
 import { HashRouter } from 'react-router-dom';
-import wtdrManifest from '../../book-data/WtDR_raw/WtDR_chapters.json';
 import { InnerApp } from '../App';
 import type { SourceType } from '../constants';
 import { ConfigurationProvider } from '../context/ConfigurationProvider';
@@ -8,6 +7,7 @@ import { LibraryProvider } from '../context/LibraryProvider';
 import { ConfigurationContext } from '../context/ConfigurationContext';
 import { installCommentsApiMock, type MockCommentsApiState } from './commentsApiMock';
 import { MockPatreonProvider } from './MockPatreonProvider';
+import { getStorybookChapterManifest, getStorybookChapterSourceUrl, getStorybookFixtureChapter, storybookBookFixtures } from './bookFixtures';
 
 export type FullAppHarnessProps = {
   initialHash?: string;
@@ -26,42 +26,62 @@ export type FullAppHarnessProps = {
 
 type FetchLike = typeof window.fetch;
 
-type ChapterManifestEntry = {
-  chapter: string;
-  isSecured: boolean;
-};
-
-type ChapterManifest = {
-  chapters: ChapterManifestEntry[];
-};
-
 const STORYBOOK_WTDR_PASSWORD = 'storybook-wtdr-key';
 
 const STORYBOOK_ENCRYPTION_IV = new TextEncoder().encode('fixed_iv_123456_');
 const encryptedChapterCache = new Map<string, Promise<string>>();
 const keyCache = new Map<string, Promise<CryptoKey>>();
 
-const mockedWtDRSecureChapterPaths = new Set(
-  ((wtdrManifest as ChapterManifest).chapters || [])
-    .filter((chapter) => chapter.isSecured)
-    .map((chapter) => `/book-data/${chapter.chapter.replace(/\\/g, '/')}`)
-);
+const getRequestUrl = (input: RequestInfo | URL) =>
+  typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
 
-const encodePathSegments = (value: string) =>
-  value
-    .split('/')
-    .map((segment) => encodeURIComponent(segment))
-    .join('/');
+const installBookFixtureFetchMock = (fetchImpl: FetchLike): (() => void) => {
+  window.fetch = async (input, init) => {
+    const requestUrl = getRequestUrl(input);
+    const pathname = new URL(requestUrl, window.location.href).pathname;
+    const metadataMatch = pathname.match(/\/navigation-data\/(PSSJ|WtDR|SoWB)_chapters\.json$/);
+    if (metadataMatch) {
+      const book = metadataMatch[1] as SourceType;
+      return Response.json(getStorybookChapterManifest(book));
+    }
 
-const getStorybookSourcePath = (publicPath: string) => {
-  const normalized = publicPath.replace(/\\/g, '/');
-  const prefix = '/book-data/WtDR/';
-  if (!normalized.startsWith(prefix)) {
-    throw new Error(`Unexpected Storybook secure chapter path: ${publicPath}`);
-  }
+    // URL normalizes the reader's Book/../Book path, including Request inputs.
+    const chapterMatch = pathname.match(/\/book-data\/(PSSJ|WtDR|SoWB)\/(.+)$/);
+    if (chapterMatch) {
+      const book = chapterMatch[1] as SourceType;
+      const chapterPath = `${book}/${decodeURIComponent(chapterMatch[2])}`;
+      const chapter = getStorybookFixtureChapter(book, chapterPath);
+      if (chapter) {
+        return new Response(chapter.html, { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+      }
+      return new Response('Synthetic Storybook chapter fixture not found.', { status: 404 });
+    }
 
-  return `/storybook-book-data/WtDR_raw/${encodePathSegments(normalized.slice(prefix.length))}`;
+    const sourceMatch = pathname.match(/\/storybook-book-data\/(PSSJ|WtDR|SoWB)\/(.+)$/);
+    if (sourceMatch) {
+      const book = sourceMatch[1] as SourceType;
+      const chapterPath = `${book}/${decodeURIComponent(sourceMatch[2])}`;
+      const chapter = getStorybookFixtureChapter(book, chapterPath);
+      if (chapter) {
+        return new Response(chapter.html, { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+      }
+      return new Response('Synthetic Storybook source fixture not found.', { status: 404 });
+    }
+
+    return fetchImpl(input, init);
+  };
+
+  return () => {
+    window.fetch = fetchImpl;
+  };
 };
+
+const mockedWtDRSecureChapterPaths = new Map(
+  storybookBookFixtures.WtDR.filter((chapter) => chapter.isSecured).map((chapter) => [
+    `/book-data/WtDR/${chapter.chapter.replace(/^WtDR\//, '').replace(/\\/g, '/')}`,
+    getStorybookChapterSourceUrl('WtDR', chapter.chapter),
+  ])
+);
 
 const getEncryptionKey = (password: string) => {
   const cached = keyCache.get(password);
@@ -91,6 +111,7 @@ const getEncryptionKey = (password: string) => {
   })();
 
   keyCache.set(password, promise);
+  void promise.catch(() => keyCache.delete(password));
   return promise;
 };
 
@@ -124,7 +145,11 @@ const getEncryptedSecureChapter = async (fetchImpl: FetchLike, publicPath: strin
   }
 
   const promise = (async () => {
-    const sourceResponse = await fetchImpl(getStorybookSourcePath(publicPath));
+    const sourcePath = mockedWtDRSecureChapterPaths.get(publicPath);
+    if (!sourcePath) {
+      throw new Error(`Unexpected Storybook secure chapter path: ${publicPath}`);
+    }
+    const sourceResponse = await fetchImpl(sourcePath);
     if (!sourceResponse.ok) {
       throw new Error(`Failed to load Storybook source chapter: ${publicPath}`);
     }
@@ -133,6 +158,7 @@ const getEncryptedSecureChapter = async (fetchImpl: FetchLike, publicPath: strin
   })();
 
   encryptedChapterCache.set(publicPath, promise);
+  void promise.catch(() => encryptedChapterCache.delete(publicPath));
   return promise;
 };
 
@@ -255,6 +281,7 @@ export const FullAppHarness = ({
       Object.defineProperty(window.navigator, 'userAgent', { configurable: true, value: 'Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Version/17.0 Mobile/15E148 Safari/604.1' });
       Object.defineProperty(window.navigator, 'platform', { configurable: true, value: 'MacIntel' });
     }
+    const restoreBookFixtureFetch = installBookFixtureFetchMock(window.fetch.bind(window));
     const restoreSecureChapterFetch = installSecureChapterFetchMock(window.fetch.bind(window));
     const restoreCommentsApiFetch = commentsApiMockState
       ? installCommentsApiMock(window.fetch.bind(window), commentsApiMockState)
@@ -280,6 +307,7 @@ export const FullAppHarness = ({
       setIsReady(false);
       restoreCommentsApiFetch?.();
       restoreSecureChapterFetch();
+      restoreBookFixtureFetch();
       resetAppStorage();
       if (previousMaxTouchPoints) {
         Object.defineProperty(window.navigator, 'maxTouchPoints', previousMaxTouchPoints);
