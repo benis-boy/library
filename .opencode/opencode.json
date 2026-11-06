@@ -1,19 +1,23 @@
 {
   "$schema": "https://opencode.ai/config.json",
   "default_agent": "design",
-  "subagent_depth": 2,
-  "agent": {
+  "permissions": [
+    { "action": "*", "resource": "*", "effect": "allow" },
+    { "action": "skill", "resource": "*", "effect": "deny" },
+    { "action": "skill", "resource": "goal-oriented-design", "effect": "deny" }
+  ],
+  "agents": {
     "build": {
-      "disable": true
+      "disabled": true
     },
     "plan": {
-      "disable": true
+      "disabled": true
     },
     "general": {
-      "disable": true
+      "disabled": true
     },
     "explore": {
-      "disable": true
+      "disabled": true
     }
   }
 }
