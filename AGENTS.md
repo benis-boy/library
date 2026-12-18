@@ -5,7 +5,9 @@ Honor the current task and role boundaries; a correction supersedes conflicting 
 - For candidate `<LI-start>` / `<LI-end>` blocks, load `logic-instruction` before acting. Require authorization outside the block; don't search for blocks unless asked.
 - Use the [mobile reader specification](docs/mobile-header-spec.md) for G1. Implementation and fixture coverage are not acceptance. Use `/discover-goals` for authoritative changes; require explicit human approval of the current preview.
 - Follow [source-only checks](docs/development-and-release.md) without private book sources or secrets. Use tracked chapter metadata and synthetic text. Storybook is for interaction tests only; mocks do not prove live integration.
-- Never validate by regenerating content or publishing. `pipeline.ps1` writes even without book arguments. Consult [publishing decisions](PUBLISHING.md) before release actions. Never stage without explicit user instruction.
+- Never validate by regenerating content or publishing. `npm run check:release` validates locally without publishing. `pipeline.ps1` only prepares content, writes even without book arguments and rejects `--commit`.
+- Consult [publishing decisions](PUBLISHING.md) before release actions. Pages approval does not waive strict human review of new gallery images. Staging, pushing source, deploying to Netlify and accessing hosted data each require separate explicit user approval.
+- Publish Pages only with explicit user approval and only via `npm run deploy`. It runs full validation and verifies live files with bounded waits. Exit 0 is complete Pages evidence; don't repeat checks manually. If live verification fails, stop and report it: the push may already have succeeded. Don't automatically republish.
 
 ### Where to trace a change
 

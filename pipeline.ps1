@@ -426,13 +426,13 @@ function HandleGallery {
 
 function ShowUsage {
     Write-Host "Usage:" -ForegroundColor Cyan
-    Write-Host "  .\pipeline.ps1 [--book <BookId> ...] [--retranslate-tags] [--commit]"
+    Write-Host "  .\pipeline.ps1 [--book <BookId> ...] [--retranslate-tags]"
     Write-Host ""
     Write-Host "Examples:" -ForegroundColor Cyan
     Write-Host "  .\pipeline.ps1 --book PSSJ"
     Write-Host "  .\pipeline.ps1 --book PSSJ --book WtDR"
     Write-Host "  .\pipeline.ps1 --retranslate-tags"
-    Write-Host "  .\pipeline.ps1 --book PSSJ --commit"
+    Write-Host "  Preparation only. After review and source push, publish Pages with npm run deploy."
     Write-Host ""
     Write-Host "Note:" -ForegroundColor Cyan
     Write-Host "  Strict gallery review runs automatically when new gallery images are generated."
@@ -446,7 +446,10 @@ function ParseBookIds {
 }
 
 $bookIds = @()
-$shouldCommit = $false
+if ($args -contains '--commit') {
+    Write-Host '--commit has been retired. Prepare without it, review and push source separately, then use npm run deploy for verified Pages publication.' -ForegroundColor Red
+    exit 1
+}
 $shouldRetranslateTags = $false
 $showHelp = $false
 
@@ -461,9 +464,6 @@ for ($i = 0; $i -lt $args.Count; $i++) {
             }
             $bookIds += ParseBookIds -raw $args[$i + 1]
             $i++
-        }
-        '--commit' {
-            $shouldCommit = $true
         }
         '--retranslate-tags' {
             $shouldRetranslateTags = $true
@@ -510,51 +510,5 @@ if (-not $reviewCompleted) {
     exit 1
 }
 
-if (-not $shouldCommit) {
-    Write-Host "Done. Skipped git/deploy steps (use --commit to publish)." -ForegroundColor Green
-    exit 0
-}
-
-# Make the git commit
-if (-not (Test-Path .git)) {
-    Write-Host "This is not a Git repository. Exiting..." -ForegroundColor Red
-    exit 1
-}
-git add .
-git diff --cached --quiet
-if ($LASTEXITCODE -eq 0) {
-    Write-Host "No staged changes to commit." -ForegroundColor Yellow
-}
-else {
-    git commit -m "automated commit"
-    if ($LASTEXITCODE -ne 0) {
-        Write-Host "Commit failed. Exiting..." -ForegroundColor Red
-        exit 1
-    }
-    git push
-    if ($LASTEXITCODE -ne 0) {
-        Write-Host "Push failed. Exiting..." -ForegroundColor Red
-        exit 1
-    }
-}
-
-# Fetch latest changes from remote
-git fetch origin netlify
-$branchExists = git rev-parse --verify origin/netlify 2>$null
-if (-not $branchExists) {
-    Write-Host "Remote branch 'netlify' does not exist. Exiting..." -ForegroundColor Yellow
-    exit 0
-}
-
-# Check if there are differences - update if needed
-git diff --quiet origin/netlify -- netlify.toml .netlify/ netlify/
-if ($LASTEXITCODE -eq 0) {
-    Write-Host "No Netlify update required." -ForegroundColor Green
-}
-else {
-    Write-Host "Updating Netlify..." -ForegroundColor Yellow
-    .\deployment\deploy-netlify.ps1
-}
-
-# run the website deployment. Changes are likely.
-npm run deploy
+Write-Host 'Preparation complete. Nothing staged, pushed, validated or published. Review the changes before releasing.' -ForegroundColor Green
+exit 0

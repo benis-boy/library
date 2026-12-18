@@ -79,4 +79,4 @@ function supervise(worker, options) {
   child.send(options);
 }
 
-module.exports = { supervise };
+module.exports = { supervise, stopTree };

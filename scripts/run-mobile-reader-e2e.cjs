@@ -113,7 +113,7 @@ const runIteration = async (testFile, pattern, baseUrl) => {
   return 0;
 };
 
-const run = async ({ webkit, repeat, pattern }) => {
+const run = async ({ webkit, repeat, pattern, prebuiltDir }) => {
   let previewServer;
 
   try {
@@ -121,17 +121,25 @@ const run = async ({ webkit, repeat, pattern }) => {
     const testFile = path.join(root, 'tests', webkit ? 'reader-webkit.cjs' : 'mobile-reader.e2e.cjs');
     if (!fs.existsSync(testFile)) throw new Error(`${testFile} is missing`);
 
-    runProductionBuild();
+    // Only the release supervisor supplies a private snapshot over IPC.
+    // Standalone commands always build their own production preview.
+    if (!prebuiltDir) runProductionBuild();
 
     const { preview } = await import('vite');
     previewServer = await preview({
       configFile: path.join(root, 'vite.config.ts'),
+      ...(prebuiltDir && { build: { outDir: prebuiltDir } }),
       preview: { host: '127.0.0.1', port: 0, strictPort: true, open: false },
     });
     const address = previewServer.httpServer.address();
     if (!address || typeof address === 'string') throw new Error('Vite preview did not expose its owned local port');
 
     const baseUrl = `http://127.0.0.1:${address.port}/library/`;
+    if (prebuiltDir) {
+      const marker = fs.readFileSync(path.join(prebuiltDir, 'pages-release.json'), 'utf8');
+      const response = await fetch(`${baseUrl}pages-release.json`, { redirect: 'error', signal: AbortSignal.timeout(5000) });
+      if (!response.ok || await response.text() !== marker) throw new Error('Preview is not serving the release snapshot');
+    }
     const chapterSummary = chapters.map(({ title }) => title).join(' → ');
     console.log(`Production preview: ${baseUrl}`);
     console.log(`Read-only published scope: SoWB, ${chapters.length} unsecured manifest chapters (${chapterSummary})`);

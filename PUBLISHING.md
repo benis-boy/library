@@ -1,5 +1,18 @@
 # Publishing: choose the safe path
 
+## Pages: one command, one result
+
+After pushing the reviewed source branch and obtaining Pages approval, run **`npm run deploy`**. **Exit 0 means local validation passed, the tested artifact was published, and all expected files matched the live site.** Do not repeat these checks by hand. `npm run check:release` runs the local checks without uploading or verifying the hosted site. It is not a prerequisite to `deploy`.
+
+Setup: Node 22.14+, Python 3.10+ (`python` on Windows, `python3` elsewhere), Git, `npm ci`, then `npx playwright install chromium webkit` (Linux may need `--with-deps`). Use the same browser cache for installation and execution, or set `READER_WEBKIT_BROWSERS_PATH` for a separate WebKit cache. Missing dependencies fail validation. Avoid concurrent builds into `dist` or `storybook-static`.
+
+1. Publishing requires a clean named source branch matching its remote commit on `https://github.com/benis-boy/library.git` (`origin`), with no ignored files under `public/`. Local checks work before committing.
+2. Both commands run lint, Node and Python suites, one production build, gallery validation, unfiltered Chromium and WebKit production journeys and full Storybook interactions. They check test collection and exercise a private build snapshot with a `pages-release.json` marker identifying the revision and artifact. Each subprocess has a deadline.
+3. Only `deploy` rechecks the source and uploads that snapshot to `gh-pages`. It waits up to five minutes for [the site](https://benis-boy.github.io/library/) to serve the expected marker and root index, and compares every expected file including lazy chunks, chapters, gallery manifest, thumbnails and full images. Text allows CRLF/LF differences; binary assets must match byte-for-byte. It rechecks the index and marker at the end.
+4. **Nonzero means no verified release.** Before upload, fix the failed prerequisite or check. During or after upload, the branch or site may already have changed: inspect Pages status and the reported mismatch before any new publishing decision. Only reads are retried. Never blindly republish or treat a push message as success.
+
+This certifies the static Pages release, not physical-device acceptance, live OAuth/comments or Netlify. Human gallery approval, source review and push, backend rollout and hosted-data authorization remain separate. `pipeline.ps1` prepares files only; `--commit` is rejected before any work. Don't call `gh-pages` directly.
+
 Use this page as the release decision map. It helps choose whether a change needs a source-branch push, a GitHub Pages frontend publish, a Netlify function publish, content regeneration, or a separately planned data operation. These are different actions, not one automatic release.
 
 The intended outcomes are reliable updates to the library, reader, gallery, settings, supporter authentication, and comments while preserving existing reader access and persisted data. A push is not proof of a successful hosted deployment. There is no checked-in CI workflow that guarantees release checks ran. **Stop rather than guess** when a recipe does not cover the change, a destructive step fails, or service configuration cannot be confirmed.
@@ -8,7 +21,7 @@ The intended outcomes are reliable updates to the library, reader, gallery, sett
 
 | Change | Required release action | Before publishing |
 | --- | --- | --- |
-| Library, reader, gallery UI, settings UI, or a frontend comments/auth contract change | Source commit and push; then `npm run deploy` for GitHub Pages | Run frontend build and lint. For changed interactions, use verified scoped Storybook cases when available; otherwise run the verified full suite (see [Development and release](docs/development-and-release.md)). |
+| Library, reader, gallery UI, settings UI, or a frontend comments/auth contract change | Source commit and push; then `npm run deploy` for GitHub Pages | The verified Pages command includes the full local checks. Coordinate any required backend prerequisite first. |
 | Netlify function code, including Patreon OAuth or comments behavior | Source commit and push; separately publish Netlify function files using the Netlify recipe below | OAuth has a focused Node test file. No dedicated comments-function test suite was found; do not treat frontend mocks as function or live-service verification. Confirm the target Netlify account/deployment in its dashboard. |
 | Redis client/business logic in a Netlify function | Publish the Netlify function; also publish the frontend if its API/types/contracts changed | Preserve existing persisted-data semantics. Function code does not deploy Redis data or prove the live Upstash configuration. |
 | Redis persisted data, schema, key/index layout, or migration/cleanup | **No generic Git/publish command. Stop for a separately approved, backed-up, reviewed migration plan.** | Identify the exact production dataset and rollback/restore plan with its owner. Never run a guessed migration or cleanup against production. |
@@ -38,7 +51,7 @@ The intended outcomes are reliable updates to the library, reader, gallery, sett
 
 2. **Regenerate only when the selected recipe requires it.** Read the impact notes below first; generation commands can delete/overwrite files. Do not use `--commit` as a shortcut.
 
-3. **Run only relevant checks** for the changed surface. A successful local check does not verify a hosted deployment or live Patreon/Netlify/Upstash configuration.
+3. **Check any separate prerequisites.** Pages checks run automatically at release. Local checks alone do not verify a hosted deployment or live Patreon/Netlify/Upstash configuration.
 
 4. **Inspect the complete result again.** Review `git status --short`, `git diff`, and `git diff --cached`; verify generated metadata/assets and make sure no credentials or unrelated files are included. Stage explicit reviewed paths only, for example:
 
@@ -62,28 +75,13 @@ The intended outcomes are reliable updates to the library, reader, gallery, sett
 
 ### Frontend-only change
 
-After the common inspection, run the frontend checks relevant to the change:
-
-```powershell
-npm run build
-npm run lint
-```
-
-For interaction behavior changes, also run relevant Storybook `play` cases with an independently verified selector. Exact title/path scoping currently has CLI/PowerShell quoting limitations, so the supported pre-release fallback is the verified full interaction suite:
-
-```powershell
-npm run test-storybook
-```
-
-See [Development and release](docs/development-and-release.md) for the scoping gap and mock boundaries. Storybook mocks do not prove live service integration.
-
-After an intentional source commit/push, publish the static frontend:
+After an intentional source commit/push and Pages approval, run the verified release from the repository root:
 
 ```powershell
 npm run deploy
 ```
 
-This runs the `predeploy` build and publishes `dist/` to `gh-pages`. It does **not** run lint or interaction tests, deploy Netlify functions, change environment variables, or migrate Redis data. Check the GitHub Pages deployment/site itself; a successful local command or source push alone is not end-to-end proof.
+Use the exit status and final verified revision above. No separate build, test pass or manual file comparison is required.
 
 ### Netlify function code (OAuth/comments)
 
@@ -113,7 +111,7 @@ Run only for books whose source markdown changed. `--book` is repeatable; each s
 .\pipeline.ps1 --book WtDR --book PSSJ
 ```
 
-Run **without** `--commit`, then inspect all generated changes. Check that chapter metadata contains stable `chapterId` route tokens **and** actual `chapter` file paths; generated public chapter/navigation data is runtime-required. Run appropriate frontend checks, commit/push reviewed source and generated outputs, and publish GitHub Pages. Deploy Netlify only if backend/function/configuration files also changed. Do not regenerate unrelated books just to publish a chapter edit.
+Inspect all generated changes. Check that chapter metadata contains stable `chapterId` route tokens **and** actual `chapter` file paths; generated public chapter/navigation data is runtime-required. Commit/push reviewed source and generated outputs, then use the verified Pages command. Deploy Netlify separately only if backend/function/configuration files also changed. Do not regenerate unrelated books just to publish a chapter edit.
 
 ### New book publication
 
@@ -137,7 +135,9 @@ Run the root pipeline with **no `--commit`** (it processes gallery input even wi
 .\pipeline.ps1
 ```
 
-When new images are found, the pipeline launches the strict review admin at `http://127.0.0.1:8765/` and waits up to 120 minutes. A human must inspect and assign at least one tag to **every** new image, then press **Approve review**. Approval saves the manifest; do not bypass the gate. If the admin fails, a tag is missing, approval fails/times out, or output is unexpected, stop—do not publish. The server binds to localhost; do not expose it publicly. After approval, inspect generated WebP files and `public/assets/gallery/gallery.json`, run relevant frontend checks, then commit/push and publish Pages.
+When new images are found, the pipeline launches the strict review admin at `http://127.0.0.1:8765/` and waits up to 120 minutes. A human must inspect and assign at least one tag to **every** new image, then press **Approve review**. If the admin fails, a tag is missing, approval fails/times out, or output is unexpected, stop—do not publish. The server binds to localhost; do not expose it publicly.
+
+Review and include `deployment/gallery-approvals.json` alongside the WebP files, gallery manifest and cache versions in the source commit. The admin records hashes of the approved full/thumbnail pairs. The `baseline` is pinned to the previously published gallery; never add new images to it. Saving tags alone is not approval. The release check rejects missing records, changed bytes, untagged or orphaned assets and leftover originals. Retagging does not require new image approval. Removal must coordinate the ledger and any pinned baseline test as well as the assets and manifest.
 
 The pipeline also updates `src/cacheVersions.json`; its gallery generator merges previous image tags/translations rather than requiring a fresh tag for each unchanged image. It may invoke OpenCode for missing tag translations when available and otherwise uses fallback labels; this translation behavior is not a substitute for the required human tag approval.
 
@@ -172,9 +172,9 @@ These are coordinated operational changes, not generic publishing recipes. Stop 
 - Apply every matching row and recipe for a mixed change. For example, function plus frontend API contract means Netlify **and** Pages; secured new-book publication can also require content generation and manual environment configuration.
 - Keep mixed releases backward-compatible: add required backend keys/configuration or additive API fields first, verify that deployment, then publish frontend/content that depends on them. Preserve fields used by cached older clients. A breaking API/data/key change has no universal safe order: stop for a staged migration plan instead of deploying both sides blindly.
 - Keep a known-good source/generated-output revision for recovery. Restoring a static frontend or function revision does not restore Redis records, hosting secrets, or rotated/shared keys; those require their separate recovery plan.
-- `pipeline.ps1 --commit` is deliberately not recommended. It runs `git add .`, can commit unrelated or pre-staged work, pushes the current branch, may force-update `origin/netlify`, and then runs the Pages publish. If the remote Netlify branch is absent, it exits with status **0** before Pages: a successful exit does not prove a completed release. Run generation without `--commit`, inspect and check the result, and publish only intended targets separately; confirm the actual hosting deployments.
+- `pipeline.ps1` success means preparation only. `npm run deploy` is the sole verified Pages release command. It never stages or pushes source or deploys Netlify.
 - Do not run release commands for ordinary verification. No release command here establishes that all tests ran. Do not browse production comments/notifications as a safe test: they can mutate persisted Upstash-backed data. Local OAuth/comments are not an isolated production-equivalent stack.
 - Preserve working-tree and staged user changes. This guide does not authorize an agent or maintainer to stage, commit, or publish on another person's behalf; stage only when the owner explicitly requests it.
-- Only the explicitly approved mobile-reader G1 branch is initialized in the [goal tree](.opencode/docs/goals.md) and [proof inventory](.opencode/docs/goal-proof.md); broader goals remain uninitialized. This release guide does not authorize inferring or initializing goals as part of a release.
+- Publication is not product acceptance. See the [goal tree](.opencode/docs/goals.md) and [proof inventory](.opencode/docs/goal-proof.md) for G1 and G2 requirements.
 
 For verification limitations, local frontend behavior, and hosting boundaries, see [Development and release](docs/development-and-release.md). For adding a book, see [Adding a New Book](docs/adding-a-new-book.md).

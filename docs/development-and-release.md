@@ -9,22 +9,22 @@ This guide is for safely checking library, reader, gallery, settings, supporter-
 - The shipped frontend is the Vite React/TypeScript SPA under `src/`; runtime book and gallery data is supplied under `public/`.
 - `npm run build` runs `tsc -b && vite build`. `npm run lint` runs ESLint.
 - There are no checked-in `.github` workflows. `npm test` runs Node suites only. Do not treat a successful push or a GitHub Pages hosting configuration as evidence that build, lint, or behavior checks ran. The repository alone also does not establish what build checks may be configured in an external hosting account.
-- `npm run deploy` invokes `gh-pages -d dist`; its `predeploy` hook runs `npm run build`. It publishes the static app to the `gh-pages` branch, separately from the source branch. This is a release action, not a pretest.
-- `pipeline.ps1` is a content regeneration and publishing tool, not a safe frontend pretest. Even without `--book` it processes gallery assets/manifest, updates general cache versions and `src/cacheVersions.json`, and may run strict gallery review. With `--book`, it also regenerates selected book outputs and book cache versions. Its `--commit` mode does `git add .`, may commit all staged and worktree changes, pushes the current branch, may force-update the orphan `origin/netlify` branch through `deployment/deploy-netlify.ps1`, and then runs the GitHub Pages deploy. A missing remote `netlify` branch makes the pipeline stop before the Pages deploy. Do not use `--commit` as routine verification.
+- `npm run check:release` runs the entire local Pages validation without publishing. `npm run deploy` runs that validation itself, publishes the checked snapshot and verifies the live files. A successful publish needs no duplicate manual checks. See [the Pages contract](../PUBLISHING.md#pages-one-command-one-result).
+- `pipeline.ps1` prepares content only and rejects `--commit` before generation. Even without `--book` it processes gallery assets/manifest, updates general cache versions and `src/cacheVersions.json`, and may require strict gallery review. With `--book`, it also regenerates selected book outputs and book cache versions. Never run it as a frontend pretest.
 - `netlify.toml` names the functions directory but has a placeholder `echo` build command; it does not build or start a local full stack. The existence of Netlify function source does not prove the hosted function deployment, environment variables, or endpoint configuration.
 - `deployment/deploy-netlify.ps1` is also unsafe as a standalone pretest: it stages Netlify paths and commits (including any other already-staged work), deletes/recreates the local `netlify` branch in a temporary worktree, and force-pushes `origin/netlify`. It does not run the quality checks. Source `git push`, frontend Pages publishing, and backend branch publishing are distinct operations; none establishes that all regression tests passed.
 
 ## Safe frontend pretest
 
-From the repository root, install dependencies and run the code checks (Bash, PowerShell, or another terminal):
+From the repository root with Node 22.14+ and Python 3.10+, install dependencies and run the complete local gate (use `--with-deps` for browser libraries on supported Linux hosts):
 
 ```sh
 npm ci
-npm run build
-npm run lint
+npx playwright install chromium webkit
+npm run check:release
 ```
 
-These are local checks. `npm ci` replaces the local `node_modules` tree based on the lockfile; it does not stage or commit files. Review `git status` before and after any verification, and do not run the publishing pipeline or deployment commands just to validate changes.
+`npm ci` replaces the local `node_modules` tree based on the lockfile. For a separate WebKit cache, set `READER_WEBKIT_BROWSERS_PATH` to its installation directory. The local gate runs lint, Node, Python fixtures, production build and gallery validation, both reader engines and the full Storybook suite. Use the focused commands below for diagnosis, not as additional mandatory release steps. Test the gate itself with `npm test -- scripts/pages-release.test.cjs scripts/gallery-release.test.cjs` and `python -m unittest deployment.test_gallery_approvals`. These use synthetic artifacts and simulated upload/HTTP results, not live publication.
 
 ### Offline Node tests
 
@@ -188,22 +188,18 @@ The comments client has a hardcoded hosted Netlify function URL in both dev and 
 
 ## Source-only devcontainer and next-session handoff
 
-Reopen the repository in its devcontainer (`Dev Containers: Reopen in Container`). The setup uses a maintained Node 22 Debian Bookworm image, adds Python 3, then runs `.devcontainer/setup.sh` as the non-root `vscode` user. The script installs exactly the lockfile dependencies with `npm ci`, followed by the Chromium revision selected by the locally installed Playwright package and its supported Linux system dependencies (`npx playwright install --with-deps chromium`). The image's passwordless `sudo` is used only inside the container for those apt dependencies. Setup does not run tests, start the app, or access secrets. It needs network access to the container registry, npm registry, and Playwright browser downloads; rebuilding after the base image or lockfile changes is safe and repeatable. No host Docker socket, privileged mode, repository-wide Docker build context, or secret mount is configured. The source-only setup does not need ignored `book-data/` or `admin.secret` files; it is not intended for content generation tools that require private source or encryption keys.
+Reopen the repository in its devcontainer (`Dev Containers: Reopen in Container`). The setup uses a maintained Node 22 Debian Bookworm image, adds Python 3, then runs `.devcontainer/setup.sh` as the non-root `vscode` user. The script installs exactly the lockfile dependencies with `npm ci`, then `npx playwright install --with-deps chromium webkit`. The image's passwordless `sudo` is used only inside the container for those apt dependencies. Setup does not run tests, start the app, or access secrets. It needs network access to the container registry, npm registry, and Playwright browser downloads; rebuilding after the base image or lockfile changes is safe and repeatable. No host Docker socket, privileged mode, repository-wide Docker build context, or secret mount is configured. The source-only setup does not need ignored `book-data/` or `admin.secret` files; it is not intended for content generation tools that require private source or encryption keys.
 
-After creation, run this next-session verification set from the repository root. `npm test` discovers the Node regression files; Python tests use disposable fixtures. None of these commands publishes or regenerates content:
+After creation, run the local gate from the repository root:
 
 ```sh
-npm test
-python3 -m unittest deployment.test_create_htmls
-npm run build
-npm run lint
-npm run test-storybook
+npm run check:release
 ```
 
 The existing host session reported 58 passing Node tests, three Python tests, build/lint, and a Storybook static build; Chromium interactions were blocked because host `libnspr4` was missing. Those are host results, not container verification. The container setup and browser interactions have not yet been run. `npm run test-storybook` is the full interaction check; if narrowing it to exact titles or paths is needed, consult the runner guidance above and the known CLI/PowerShell quoting gap rather than assuming a selector ran. Interaction stories use mocked authentication and comments; they do not validate live Patreon, Netlify, or Upstash services.
 
 ## Intentional release
 
-Only publish after reviewing all source and generated-content changes, staged changes, branch/remotes, secrets/configuration, and the intended release target. `npm run deploy` publishes only the built frontend to `gh-pages`; the comments and OAuth functions are a separate Netlify deployment concern. `pipeline.ps1 --commit` can publish both kinds of output and affects more than its selected books, so use it only when that combined content/release workflow is deliberately intended. Netlify deployment setup and production environment variables must be verified in their hosting account; this checkout cannot confirm deployed settings or production service health.
+Only publish after reviewing source and generated changes, branch/remotes, secrets/configuration and the release target. Push reviewed source separately. With Pages approval, run `npm run deploy` once. Nonzero means publication is unverified; a push may already have occurred. Netlify deployment and verification of the hosted functions remain separate.
 
 For book-specific inputs and generated metadata, see [Adding a New Book](adding-a-new-book.md). For supporter eligibility and OAuth behavior, see [Patreon authentication](patreon-authentication.md).

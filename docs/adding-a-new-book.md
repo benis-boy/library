@@ -118,15 +118,15 @@ Multiple books:
 .\pipeline.ps1 --book PSSJ --book WtDR --book SoWB
 ```
 
-Publish (commit/push/deploy) after regeneration:
+After regeneration and any strict gallery review, inspect the generated changes and commit and push the reviewed source separately. Verify any required Netlify key delivery first. With Pages approval, publish and verify the tested build:
 
 ```powershell
-.\pipeline.ps1 --book SoWB --commit
+npm run deploy
 ```
 
-No `--book` arguments means no book chapter/navigation regeneration, but this is not a no-op or safe pretest: the pipeline still regenerates gallery assets/manifest, updates general cache versions and `src/cacheVersions.json`, and may run strict gallery review. A run without `--commit` still writes/regenerates those files.
+No `--book` arguments means no book chapter/navigation regeneration, but this is not a no-op or safe pretest: the pipeline still regenerates gallery assets/manifest, updates general cache versions and `src/cacheVersions.json`, and may run strict gallery review.
 
-Do not append `--commit` as a routine validation step. It runs `git add .`, can commit existing staged or unrelated worktree changes, pushes the current source branch, may force-update the orphan `origin/netlify` branch, and runs `npm run deploy` for GitHub Pages. Use that mode only for an intentional reviewed release. For safe local frontend checks, see [Development and release](development-and-release.md).
+The former `--commit` switch is rejected. For the same local validation without publication use `npm run check:release`. See [Development and release](development-and-release.md).
 
 ## Validation Checklist
 

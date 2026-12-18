@@ -810,6 +810,10 @@ export const ImmediateReversalAfterSpacerCompensationCountsAsUserInput: Story = 
     try {
       const scroller = getScroller();
       const headerHeight = getControl('header').getBoundingClientRect().height;
+      // Inspect the reversal during one continuous contact. Standalone
+      // scrollTop assignments can emit scrollend before the paint assertion.
+      const contact = touch(scroller, 180, 400);
+      fireEvent.touchStart(scroller, { touches: [contact], changedTouches: [contact] });
       scroller.scrollTop = headerHeight + 160;
       fireEvent.scroll(scroller);
 
@@ -827,6 +831,8 @@ export const ImmediateReversalAfterSpacerCompensationCountsAsUserInput: Story = 
       await expectHeaderHiddenAmount(headerHeight - 11, headerHeight - 9);
       await expectControls(false, false, 'The coalesced 70px reversal contributes only its 10px qualified excess');
       expect(scroller.dataset.readerHeaderAdjustTo).toBeUndefined();
+      fireEvent.touchEnd(scroller, { touches: [], changedTouches: [contact] });
+      await expectHeaderHiddenAmount(headerHeight - 1, headerHeight + 1, 'After release the small reveal settles hidden');
     } finally {
       await cleanup();
     }

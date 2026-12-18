@@ -1,4 +1,5 @@
 import argparse
+import hashlib
 import json
 import re
 import tempfile
@@ -13,6 +14,7 @@ from urllib.parse import urlparse
 
 ROOT = Path(__file__).resolve().parents[1]
 GALLERY_JSON_PATH = ROOT / 'public' / 'assets' / 'gallery' / 'gallery.json'
+APPROVALS_PATH = ROOT / 'deployment' / 'gallery-approvals.json'
 DEFAULT_HOST = '127.0.0.1'
 DEFAULT_PORT = 8765
 TAG_VALUE_PATTERN = re.compile(r'^[a-z0-9][a-z0-9_-]*$')
@@ -70,18 +72,12 @@ def load_review_session(path: Path) -> dict[str, Any]:
     if not isinstance(payload, dict):
         raise ValueError('review session payload must be an object')
 
-    status = payload.get('status')
-    if status not in {REVIEW_STATUS_PENDING, REVIEW_STATUS_APPROVED}:
-        status = REVIEW_STATUS_PENDING
-
-    return {
-        'version': payload.get('version', 1),
-        'status': status,
-        'strictTagReview': bool(payload.get('strictTagReview', True)),
-        'createdAt': payload.get('createdAt'),
-        'approvedAt': payload.get('approvedAt'),
-        'newImageIds': normalize_new_image_ids(payload.get('newImageIds')),
-    }
+    ids = normalize_new_image_ids(payload.get('newImageIds'))
+    if (payload.get('version') != 1 or payload.get('strictTagReview') is not True
+            or payload.get('status') != REVIEW_STATUS_PENDING
+            or not ids or ids != payload.get('newImageIds')):
+        raise ValueError('Expected a pending strict review session with new image IDs.')
+    return payload
 
 
 def persist_review_session(path: Path, payload: dict[str, Any]):
@@ -128,21 +124,47 @@ def image_ids_missing_tags(gallery_payload: dict[str, Any], image_ids: list[str]
 
 REVIEW_SESSION_PATH: Optional[Path] = None
 REVIEW_SESSION_PAYLOAD: Optional[dict[str, Any]] = None
+REVIEW_FINGERPRINTS: dict[str, dict[str, str]] = {}
 REVIEW_SESSION_LOCK = threading.Lock()
 SERVER_INSTANCE: Optional[ThreadingHTTPServer] = None
 SHUTDOWN_SCHEDULED = False
 
 
+def review_fingerprints(gallery, ids):
+    result = {}
+    for image in gallery['images']:
+        image_id = image['id']
+        if image_id not in ids:
+            continue
+        if image_id in result or not re.fullmatch('[0-9a-f]{8}', image_id):
+            raise ValueError(f'Invalid or duplicate review image: {image_id}')
+        hashes = {}
+        for kind in ('full', 'thumb'):
+            if image[kind + 'Src'] != f'assets/gallery/{kind}/{image_id}.webp':
+                raise ValueError(f'Invalid {kind} reference: {image_id}')
+            data = (GALLERY_JSON_PATH.parent / kind / f'{image_id}.webp').read_bytes()
+            if not data:
+                raise ValueError(f'Empty {kind} image: {image_id}')
+            hashes[kind + 'Sha256'] = hashlib.sha256(data).hexdigest()
+        result[image_id] = hashes
+    if set(result) != set(ids):
+        raise ValueError('Missing review images in gallery.json.')
+    return result
+
+
 def set_review_session_path(path: Optional[Path]):
     global REVIEW_SESSION_PATH
     global REVIEW_SESSION_PAYLOAD
+    global REVIEW_FINGERPRINTS
 
     if path is None:
         REVIEW_SESSION_PATH = None
         REVIEW_SESSION_PAYLOAD = None
+        REVIEW_FINGERPRINTS = {}
         return
 
     session = load_review_session(path)
+    REVIEW_FINGERPRINTS = review_fingerprints(read_gallery_payload(), session['newImageIds'])
     REVIEW_SESSION_PATH = path
     REVIEW_SESSION_PAYLOAD = session
 
@@ -194,7 +216,9 @@ def approve_review_session() -> dict[str, Any]:
 
     with REVIEW_SESSION_LOCK:
         session = load_review_session(REVIEW_SESSION_PATH)
-        pending_ids = normalize_new_image_ids(session.get('newImageIds'))
+        if session != REVIEW_SESSION_PAYLOAD:
+            raise ValueError('Review session changed. Restart review.')
+        pending_ids = session['newImageIds']
         gallery_payload = read_gallery_payload()
 
         missing_images, missing_tags = image_ids_missing_tags(gallery_payload, pending_ids)
@@ -203,12 +227,27 @@ def approve_review_session() -> dict[str, Any]:
         if missing_tags:
             raise ValueError('Tag all new images before approval. Missing tags for: ' + ', '.join(missing_tags))
 
+        if review_fingerprints(gallery_payload, pending_ids) != REVIEW_FINGERPRINTS:
+            raise ValueError('Images changed during review. Restart review.')
+
+        ledger = json.loads(APPROVALS_PATH.read_text(encoding='utf-8'))
+        if ledger.get('version') != 1 or not all(isinstance(ledger.get(k), dict) for k in ('baseline', 'approved')):
+            raise ValueError('Invalid gallery approval ledger.')
+        approved = ledger['approved'].copy()
         session['status'] = REVIEW_STATUS_APPROVED
         session['approvedAt'] = format_utc_timestamp()
-        session['strictTagReview'] = bool(session.get('strictTagReview', True))
-        session['newImageIds'] = pending_ids
+        for image_id, hashes in REVIEW_FINGERPRINTS.items():
+            if image_id in ledger['baseline'] or image_id in approved:
+                raise ValueError(f'Cannot overwrite an existing approval: {image_id}')
+            approved[image_id] = {**hashes, 'approvedAt': session['approvedAt']}
 
-        persist_review_session(REVIEW_SESSION_PATH, session)
+        # The pipeline can stop this process as soon as it sees the approved session.
+        write_json_atomic(APPROVALS_PATH, {**ledger, 'approved': approved})
+        try:
+            persist_review_session(REVIEW_SESSION_PATH, session)
+        except Exception:
+            write_json_atomic(APPROVALS_PATH, ledger)
+            raise
         REVIEW_SESSION_PAYLOAD = session
 
     schedule_server_shutdown()
