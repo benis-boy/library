@@ -14,10 +14,6 @@ print(max(ios, key=lambda r: tuple(map(int, r["version"].split("."))))["identifi
 export UDID
 UDID=$(xcrun simctl create NavigatorProbe com.apple.CoreSimulator.SimDeviceType.iPhone-16 "$runtime")
 cleanup() {
-  if [[ -n ${server:-} ]]; then
-    kill "$server" 2>/dev/null || true
-    wait "$server" || true
-  fi
   xcrun simctl shutdown "$UDID" || true
   xcrun simctl delete "$UDID"
 }
@@ -26,7 +22,5 @@ trap 'exit 130' INT TERM
 { echo "$GITHUB_SHA $runtime iPhone-16"; xcodebuild -version; } | tee "$EVIDENCE/environment.txt"
 xcrun simctl boot "$UDID"
 xcrun simctl bootstatus "$UDID" -b
-appium --address 127.0.0.1 --port 4723 --log-level info &
-server=$!
-curl --fail --silent --show-error --retry 10 --retry-connrefused --retry-delay 2 --max-time 3 http://127.0.0.1:4723/status
+echo '::notice title=Simulator::iPhone 16 boot completed'
 python3 "$ROOT/scripts/ios-navigator/probe.py"

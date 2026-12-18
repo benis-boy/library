@@ -8,8 +8,11 @@ import subprocess
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from threading import Thread
 from time import monotonic, sleep
-from urllib.error import HTTPError
-from urllib.request import Request, urlopen
+from urllib.error import HTTPError, URLError
+from urllib.request import ProxyHandler, Request, build_opener
+
+
+LOCAL = build_opener(ProxyHandler({}))
 
 
 class Preview(SimpleHTTPRequestHandler):
@@ -36,14 +39,33 @@ class Preview(SimpleHTTPRequestHandler):
             self.send_error(404)
 
 
-def request(path, data=None, method=None):
+def request(path, data=None, method=None, timeout=150):
     payload = json.dumps(data).encode() if data is not None else None
     req = Request('http://127.0.0.1:4723' + path, payload, {'Content-Type': 'application/json'}, method=method)
     try:
-        with urlopen(req, timeout=150) as result:
+        with LOCAL.open(req, timeout=timeout) as result:
             return json.load(result)['value']
     except HTTPError as error:
-        raise RuntimeError(error.read().decode()[:1200]) from error
+        raise RuntimeError(f'{path}: {error.read().decode()[:1200]}') from error
+
+
+def wait_for_appium(server, startup_log):
+    deadline = monotonic() + 90
+    last = 'no response'
+    for _ in range(90):
+        if server.poll() is not None or monotonic() >= deadline:
+            break
+        try:
+            status = request('/status', timeout=2)
+            if status.get('ready') is True and server.poll() is None:
+                print('::notice title=Appium::Ready on loopback; creating Safari session', flush=True)
+                return
+            last = 'server not ready'
+        except (URLError, TimeoutError, RuntimeError, ValueError) as error:
+            last = str(error)
+        sleep(1)
+    tail = startup_log.read_text(errors='replace')[-650:]
+    raise RuntimeError(f'Appium startup failed (exit={server.poll()}, status={last}): {tail}')
 
 
 # Check iframe contents as well as the route, to avoid recording during chapter replacement.
@@ -175,6 +197,7 @@ def main():
                 'appium:udid': udid, 'appium:deviceName': 'iPhone 16', 'appium:newCommandTimeout': 90,
                 'appium:safariInitialUrl': f'http://127.0.0.1:{http.server_port}/A'}
         session = '/session/' + request('/session', {'capabilities': {'alwaysMatch': caps}})['sessionId']
+        print('::notice title=Safari::Session established', flush=True)
         try:
             movie = evidence / 'safari.mp4'
             video = subprocess.Popen(['xcrun', 'simctl', 'io', udid, 'recordVideo', '--codec=h264', str(movie)])
@@ -195,5 +218,29 @@ def main():
             request(session, method='DELETE')
 
 
+def run():
+    temp = Path(os.environ['RUNNER_TEMP'])
+    binary = temp / 'driver/node_modules/.bin/appium'
+    log = temp / 'appium.log'
+    with log.open('w') as output:
+        server = subprocess.Popen([str(binary), '--address', '127.0.0.1', '--port', '4723'],
+                                  stdout=output, stderr=subprocess.STDOUT)
+        try:
+            wait_for_appium(server, log)
+            main()
+        finally:
+            server.terminate()
+            try:
+                server.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                server.kill()
+                server.wait()
+
+
 if __name__ == '__main__':
-    main()
+    try:
+        run()
+    except Exception as error:
+        message = ' '.join(str(error).split())[:900].replace('%', '%25')
+        print(f'::error title=Safari probe::{message}', flush=True)
+        raise

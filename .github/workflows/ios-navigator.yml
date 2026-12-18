@@ -29,8 +29,8 @@ jobs:
           export APPIUM_HOME="$RUNNER_TEMP/appium-home"
           echo "APPIUM_HOME=$APPIUM_HOME" >> "$GITHUB_ENV"
           cd "$RUNNER_TEMP"
-          npm install --global appium@3.9.1 --no-audit --no-fund
-          appium driver install xcuitest@10.43.1
+          npm install --prefix "$RUNNER_TEMP/driver" appium@3.9.1 --no-audit --no-fund
+          "$RUNNER_TEMP/driver/node_modules/.bin/appium" driver install xcuitest@10.43.1
       - name: Capture control and reader in iPhone Safari
         timeout-minutes: 12
         run: bash scripts/ios-navigator/record.sh
