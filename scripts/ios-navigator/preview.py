@@ -55,9 +55,15 @@ class Preview(SimpleHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
         elif self.server.reader and re.fullmatch('/observed/[12]-(open|closed)', path):
+            self.server.state = path.split('/')[-1]
             print(f'PROBE: {monotonic():.2f} chapter {path.split("/")[-1]}', flush=True)
             self.send_response(204)
             self.end_headers()
+        elif self.server.reader and path == '/state':
+            self.send_response(200)
+            self.send_header('Cache-Control', 'no-store')
+            self.end_headers()
+            self.wfile.write(self.server.state.encode())
         elif path == '/library/' and self.server.reader:
             body = (Path(self.directory) / 'index.html').read_bytes().replace(b'</body>', OBSERVER + b'</body>')
             self.send_response(200)
@@ -77,5 +83,6 @@ if __name__ == '__main__':
     # Each matrix job has its own VM. Bind exclusively or fail before XCTest.
     with ThreadingHTTPServer(('127.0.0.1', 48129), lambda *args: Preview(*args, directory=root)) as server:
         server.reader = sys.argv[1] == 'Reader'
+        server.state = 'loading'
         Path(sys.argv[2]).write_text(f'http://127.0.0.1:{server.server_port}/A')
         server.serve_forever()

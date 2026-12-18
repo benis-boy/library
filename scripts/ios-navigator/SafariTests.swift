@@ -22,9 +22,9 @@ final class SafariTests: XCTestCase {
         }
     }
 
-    private func drag(_ name: String, right: Bool, inset: Bool = false, partial: Bool = false) {
+    private func drag(_ name: String, right: Bool, inset: Bool = false, partial: Bool = false, margin: CGFloat = 1) {
         let width = safari.frame.width
-        let start: CGFloat = inset ? 0.42 : 1 / width
+        let start: CGFloat = inset ? 0.42 : margin / width
         let end: CGFloat = inset ? 0.74 : (partial ? 0.38 : 0.84)
         func point(_ fraction: CGFloat) -> XCUICoordinate {
             safari.coordinate(withNormalizedOffset: CGVector(dx: right ? fraction : 1 - fraction, dy: 0.56))
@@ -37,6 +37,10 @@ final class SafariTests: XCTestCase {
                            thenHoldForDuration: partial ? 2.5 : 0.2)
         Thread.sleep(forTimeInterval: 1.2)
         snapshot(name)
+        if name.hasPrefix("reader-") || inset {
+            let opened = safari.buttons["Close chapter navigator"].firstMatch.exists
+            print("PROBE: \(name) drawer=\(opened)")
+        }
     }
 
     private func start() {
@@ -90,17 +94,43 @@ final class SafariTests: XCTestCase {
         let toggle = safari.buttons["Toggle chapter navigator"].firstMatch
         let close = safari.buttons["Close chapter navigator"].firstMatch
         require(toggle, "navigator toggle")
+        // The toggle can precede the loaded chapter iframe. Wait for the same
+        // passive server observation the ordered evidence gate requires.
+        let state = preview.appendingPathComponent("state")
+        func awaitChapter(_ expected: String) {
+            for _ in 0..<40 {
+                var request = URLRequest(url: state, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 2)
+                request.httpMethod = "GET"
+                let result = XCTestExpectation(description: expected)
+                let task = URLSession.shared.dataTask(with: request) { data, _, _ in
+                    if data == Data(expected.utf8) { result.fulfill() }
+                }
+                task.resume()
+                let ready = XCTWaiter.wait(for: [result], timeout: 0.5) == .completed
+                task.cancel()
+                if ready { return }
+            }
+            XCTFail("Missing observed chapter \(expected)")
+        }
+        awaitChapter("1-closed")
         toggle.tap()
         let chapter = safari.links["02 Birmingham"].firstMatch
         require(chapter, "chapter two link")
         chapter.tap()
         require(toggle, "chapter two reader")
+        awaitChapter("2-closed")
         Thread.sleep(forTimeInterval: 2)
         snapshot("second-chapter")
         drag("inset-open", right: true, inset: true)
         if close.exists {
             drag("inset-close", right: false, inset: true)
             if close.exists { close.tap() }
+        }
+        // Same end point and hold on either side of the proposed cutoff.
+        for margin: CGFloat in [19, 20, 24] {
+            drag("reader-x\(Int(margin))", right: true, partial: true, margin: margin)
+            if close.exists { close.tap() }
+            awaitChapter("2-closed")
         }
         drag("reader-partial-back", right: true, partial: true)
         if close.exists { close.tap() }
@@ -110,9 +140,13 @@ final class SafariTests: XCTestCase {
             close.tap()
             let back = safari.buttons["Back"].firstMatch
             require(back, "browser Back")
+            print("PROBE: explicit Back button")
             back.tap()
         }
         require(toggle, "first chapter reader")
+        awaitChapter("1-closed")
+        drag("reader-closed-partial-forward", right: false, partial: true)
+        awaitChapter("1-closed")
         toggle.tap()
         require(close, "navigator before Forward")
         drag("reader-partial-forward", right: false, partial: true)

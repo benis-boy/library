@@ -21,6 +21,10 @@ cleanup() {
   trap - EXIT
   set +e
   if ((status)); then
+    if [[ $mode == Reader && -f $out/preview.log ]]; then
+      trace=$(grep -h '^PROBE:' "$log" "$out/preview.log" | paste -sd ';' -)
+      echo "::notice title=Reader trace::${trace//%/%25}"
+    fi
     echo "::error title=$mode::Failed during $phase"
     grep -Ei 'error:|failed|PROBE:|timed out|not found' "$log" | tail -8 | cut -c1-350 | while IFS= read -r line; do
       echo "::error title=$phase::${line//%/%25}"
@@ -108,3 +112,9 @@ PYTHONPATH="$RUNNER_TEMP/decoder" python3 "$here/check_video.py" "$out/safari.mp
 # Keep the verified timeline in one annotation (GitHub limits per-step notices).
 summary=$(grep 'PROBE:' "$log" | sed 's/^.*PROBE: //' | paste -sd ';' -)
 echo "::notice title=$mode::${summary//%/%25}"
+if [[ $mode == Reader ]]; then
+  phase=reader-boundary
+  for outcome in inset-open=true inset-close=false reader-x19=false reader-x20=true reader-x24=true reader-partial-back=false reader-back=false reader-closed-partial-forward=false; do
+    grep -Fq "PROBE: ${outcome%=*} drawer=${outcome#*=}" "$log" || { echo "::error::Missing $outcome"; exit 1; }
+  done
+fi
