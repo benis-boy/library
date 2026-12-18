@@ -53,7 +53,11 @@ phase=compile
 common=(-project "$here/Probe.xcodeproj" -scheme Probe -derivedDataPath "$RUNNER_TEMP/DerivedData"
         -destination "platform=iOS Simulator,id=$phone" -parallel-testing-enabled NO)
 xcodebuild "${common[@]}" build-for-testing 2>&1 | tee -a "$log"
-xcrun --sdk macosx swiftc "$here/CheckVideo.swift" -o "$RUNNER_TEMP/check-video" 2>&1 | tee -a "$log"
+phase=software-decoder
+# macOS hosted VMs don't reliably provide hardware AVC decoding. Pin the
+# self-contained arm64 FFmpeg wheel; no installation into the system Python.
+python3 -m pip install --disable-pip-version-check --target "$RUNNER_TEMP/decoder" \
+  --only-binary=:all: --no-deps --require-hashes -r "$here/decoder.txt" 2>&1 | tee -a "$log"
 if [[ $mode == Reader ]]; then
   phase=production-build
   npm ci --no-audit --no-fund
@@ -100,5 +104,5 @@ if [[ $mode == Reader ]]; then
        END {exit n!=3}' "$out/preview.log"
 fi
 phase=video-validation
-"$RUNNER_TEMP/check-video" "$out/safari.mp4" "$mode" 2>&1 | tee -a "$log"
+PYTHONPATH="$RUNNER_TEMP/decoder" python3 "$here/check_video.py" "$out/safari.mp4" "$mode" 2>&1 | tee -a "$log"
 grep 'PROBE:' "$log" | while IFS= read -r line; do echo "::notice title=$mode::${line#*PROBE: }"; done
