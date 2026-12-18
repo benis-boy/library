@@ -13,14 +13,14 @@ This is a current inventory of automated test references for approved goals, not
 
 ### Automated references
 
-Most references are defined in [Reader Mode](../../../../src/ReaderMode.stories.tsx); desktop wheel recovery and no-wheel scroll tracking are [App/Whole App](../../../../src/App.stories.tsx) flows. Desktop coverage records related reader regressions, not a new approved goal branch.
+Most references are defined in [Reader Mode](../../src/ReaderMode.stories.tsx); desktop wheel recovery and no-wheel scroll tracking are [App/Whole App](../../src/App.stories.tsx) flows. Desktop coverage records related reader regressions, not a new approved goal branch.
 
 | Goal | Stable automated test ID | Asserted behavior / coverage boundary | Descriptive kind | Qualifies as E2E |
 | ---- | ------------------------ | ---------------------------------- | ----------------- | ----------------- |
 | G1.1.1, G1.1.2, G1.3 | `reader-mode--natural-reading-entry-hides-controls` | Starts with a visible, exposed header and closed navigator; a downward content scroll naturally hides both without manual dismissal. | `interaction` | No |
 | G1.1.1, G1.1.2 | `reader-mode--keyboard-focus-transfers-before-hybrid-reading-hides-header` | Keyboard-focused header control followed by touch reading transfers focus to the visible reader before inerting; qualified recovery does not steal focus back. | `interaction` | No |
 | G1.1.1, G1.3 | `reader-mode--leaving-reading-restores-controls` | Leaving the reader restores the header; the chapter navigator remains closed until its accessible toggle is deliberately activated. | `interaction` | No |
-| G1.1.1 | `app-whole-app--touch-header-controls-match-at375x812`, `app-whole-app--touch-header-controls-match-at390x844` | Independently checks the available touch-reader header controls remain visible, usable, and consistently sized at two mobile viewport sizes. | `interaction` | No |
+| G1.1.1 | `app-whole-app--touch-header-controls-match-at-375-x-812`, `app-whole-app--touch-header-controls-match-at-390-x-844` | Checks that the navigator starts closed and the navigator toggle, Home button and Patreon link are visible and measure 44×44 CSS pixels at both portrait sizes. Does not exercise activation of those controls. | `interaction` | No |
 | G1.1.2, G1.1.3 | `reader-mode--scroll-linked-header-motion-settles-at-endpoints` | Waits for arrival/layout readiness, reads actual header paint during held contacts, checks a below-threshold correction, and checks release/completion endpoint snaps. | `interaction` | No |
 | G1.1.2 | `reader-mode--header-settling-survives-repeated-completion-events` | A repeated completion during an active hidden-endpoint transition preserves intermediate visible paint and continued animation before fully hiding; it does not truncate the settle. | `interaction` | No |
 | G1.1.2 | `reader-mode--header-input-interrupts-settling-from-its-painted-position` | New contact interrupts an active settle; a real 2px downward scroller delta tracks from the sampled painted position with no direct-motion transition, then completes at the hidden endpoint. | `interaction` | No |
@@ -71,13 +71,15 @@ Most references are defined in [Reader Mode](../../../../src/ReaderMode.stories.
 
 ### Runner and environment
 
+The [Storybook runner](../../.storybook/test-runner.ts) defaults `reader-mode--` stories to a 390×844 CSS-pixel viewport. The two App sizing stories use 375×812 and 390×844. Viewport size does not establish native touch behavior.
+
 The dedicated tag selects the supporting Storybook interactions:
 
 ```sh
 npm run test-storybook -- -- --includeTags mobile-reader-g1
 ```
 
-The broader interaction regression command is `npm run test-storybook`. Runner guidance is maintained in [Development and verification](../../../../docs/development-and-release.md#behavior-checks-in-storybook).
+The broader interaction regression command is `npm run test-storybook`. Runner guidance is maintained in [Development and verification](../../docs/development-and-release.md#behavior-checks-in-storybook).
 
 The notification/iOS compatibility cases use `npm run test-storybook -- -- --includeTags header-compatibility-regression`. These are mocked supporting interactions, not production notification-service or physical iOS proof.
 

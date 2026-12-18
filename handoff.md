@@ -1,5 +1,7 @@
 # G1 mobile reader handoff
 
+> Historical snapshot, not a current task list. Recheck the current source, approved G1 criteria, proof inventory and `AGENTS.md` before resuming. The instructions below do not authorize edits or goal writes.
+
 ## Resume objective
 
 The user asked to implement the missing behavior and proof needed to finish **G1**, then requested a pause and this handoff so work can resume on a laptop. Do not assume G1 is finished or mark it `done` from author-local Storybook passes alone.
@@ -124,11 +126,11 @@ Primary inspection confirmed the corrected edge/hit-target, geometry, successful
 
 ## Remaining work, in order
 
-1. Inspect repository state and preserve user edits. Load `goal-oriented-design`; read its reference index, goal tree, and current proof inventory before mapping/verifying.
+1. Inspect repository state and preserve user edits. Read [product goals](.opencode/docs/goals.md) and the [proof inventory](.opencode/docs/goal-proof.md) before mapping/verifying.
 2. Fix the confirmed unused `userEvent` binding in `OrdinaryReadingKeepsHiddenControlsHidden`. The E2E tooling correction pass is complete; do not restart it or assume browser results exist. No unrelated feature changes.
-3. Run independent verification using a frontend tester: production reader E2E, full Storybook interactions, build, and lint. Give each long command an explicit **600000ms** shell timeout. Testers may correct tests, but must not repair environments. If browser/dependency environment is blocked, stop and ask the user to repair it.
+3. Assign independent read-only verification to Verifier: production reader E2E, full Storybook interactions, build, and lint. Give each long command an explicit **600000ms** shell timeout. For interactive Windows browser work use only `browser_cli`, never a shell fallback. If browser/dependency environment is blocked, stop and ask the user to repair it.
 4. Review the integrated app and browser-tooling changes independently. Check genuine native touch scrolling, cancellation/release follow-ups, iframe origins, chapter identity/top, owned server/context teardown, and route exit. Do not weaken failing goal assertions.
-5. Update authoritative goal/proof documentation and `AGENTS.md` after reconciling actual behavior and evidence. They still describe cancellation defects and missing natural entry; that information needs correction if final verification confirms the fixes.
+5. Reconcile actual behavior and evidence before proposing documentation changes. Follow `/discover-goals` for preview and explicit human approval before authoritative goal/proof writes. Route `AGENTS.md` maintenance to Worker with explicit `agent-maintenance` assignment.
 6. Replace stale implementation-specific text in `docs/development-and-release.md` about MUI swipe recognition and the old failing cancellation cases. Add the verified E2E command, services/content scope, prerequisite/cleanup ownership, and exact selector support. A physical iOS checklist has already been added there.
 7. Report each acceptance criterion as satisfied, incomplete, or unverified. Do not mark G1 `done` while required proof remains missing.
 
@@ -161,9 +163,9 @@ The package/lock dependency change was installed locally with `--ignore-scripts`
 
 ## Documentation and proof rules
 
-- `.opencode/skills/goal-oriented-design/references/goal-tree.md` currently has G1 `partial`, G1.1 `partial`, G1.2 `untested`; do not blindly advance those labels.
+- `.opencode/docs/goals.md` currently has G1 `partial`, G1.1 `partial`, G1.2 `untested`; do not blindly advance those labels.
 - Every leaf requires multiple independent automated tests including qualifying production-implementation E2E proof. Storybook mocks are supporting regression evidence, classified `unit` by this project's contract.
-- **`e2e-proof.md` is a current automated test-reference inventory, never a log.** Keep stable test IDs, exact commands, environment, required boundary scope, prerequisites/cleanup ownership, and proof gaps. No dates, history, run results/counts, temporary artifacts, session/tool details, or source line numbers.
+- **`goal-proof.md` is a current automated test-reference inventory, never a log.** Keep stable test IDs, exact commands, environment, required boundary scope, prerequisites/cleanup ownership, and proof gaps. No dates, history, run results/counts, temporary artifacts, session/tool details, or source line numbers.
 - The existing inventory needs references for natural entry and the new production tests once inspected/verified. Do not relabel the fixture-based tests as E2E.
 - Native physical iOS Safari scrolling, browser chrome, and OS-interrupted gesture recovery are still unverified. Chromium CDP touch input is stronger than DOM-dispatched events but is not device proof. A physical-device checklist is in the development guide; manual results supplement rather than replace the automated proof contract.
 

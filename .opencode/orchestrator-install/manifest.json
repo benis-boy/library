@@ -1,0 +1,99 @@
+{
+  "schemaVersion": 2,
+  "source": {
+    "kind": "local-working-tree",
+    "project": "2027-Dev-Template",
+    "originalGuideRawSha256": "735198837BB14A763A79D10B52AD22660F8C55CF917850EFF8E97A645C6DE1F1"
+  },
+  "hashing": "File entries use SHA-256 of UTF-8 text with CRLF converted to LF. Keep all other bytes, including the final newline. Use raw bytes for recovery.",
+  "refresh": "Compare current files with installedSha256 and the local template with upstreamSha256. Source paths default to destination paths. Preserve local changes; merge managed-tailored files against the prior upstream baseline, never replace them wholesale. Project-owned entries are comparison only. Stop on conflicts or an unavailable merge base.",
+  "managedConfig": [
+    {
+      "path": ".opencode/opencode.json",
+      "pointer": "/default_agent",
+      "value": "orchestrator"
+    },
+    {
+      "path": ".opencode/opencode.json",
+      "pointer": "/permissions/1",
+      "value": {
+        "action": "browser_cli",
+        "resource": "*",
+        "effect": "deny"
+      }
+    }
+  ],
+  "files": {
+    ".opencode/agents/orchestrator.md": {
+      "ownership": "managed-tailored",
+      "upstreamSha256": "b36fd4c155179b6be798c92c7be3b77667ab087875d50afa0d67c399fc4093fe",
+      "installedSha256": "e23511c8242e63b1379ff4e0a3d34bbc31be9d1d0643c4171eaa6ae472722ccd"
+    },
+    ".opencode/agents/scout.md": {
+      "ownership": "managed-tailored",
+      "upstreamSha256": "296a4f490762621b90b06dd3eb7731a8021b979a10ef4d522e8c4e7f4fec9178",
+      "installedSha256": "fbabde53d495dca043d2f4f97b133977220a5084aaa2cf4dcc567c8f819ae413"
+    },
+    ".opencode/agents/verifier.md": {
+      "ownership": "managed-tailored",
+      "upstreamSha256": "78044c0634273bc8883eecac5c553efe93a4c088d7289e1416c67067726c737a",
+      "installedSha256": "a6ba7ed8c4088cc567b949d2ef0bab3c6c739ed61c6aab6bfd1dec26d5cddd6e"
+    },
+    ".opencode/agents/worker.md": {
+      "ownership": "managed-tailored",
+      "upstreamSha256": "b4c22ede5a55a22bd61d16e5b072d84797394ee18deca3fa02eab685037d54a9",
+      "installedSha256": "146cb83b7103815f9ed883c47774d9ba3397a2fb2de39de3325caa92c64ae686"
+    },
+    ".opencode/commands/check-agent-tools.md": {
+      "ownership": "managed-tailored",
+      "upstreamSha256": "75b08b03a6994b43514d8f3e3be0edda2574544e8afaf297efad744794ff35cc",
+      "installedSha256": "1a313c3660ee6975170d27cb9682efdd0c59c29930986106ea68b9d1583d8254"
+    },
+    ".opencode/commands/cleanup.md": {
+      "ownership": "managed-tailored",
+      "upstreamSha256": "02715f451a75c20193f5b51502e1c07724f128360679efd6d9733f14a4f6a29e",
+      "installedSha256": "2eb2631c542188dda0e9c27c7a24b8603de6f1910b80791f57e9a770ba7ec8e3"
+    },
+    ".opencode/commands/devcontainer.md": {
+      "ownership": "managed-tailored",
+      "upstreamSha256": "240e8b19e4706eefa11523ff821d73b052a14fb44586dd44e0738194f77b7150",
+      "installedSha256": "c793ee2ba40adf99651526615e68b227876b10219aa8e9c4576acf8f1b086373"
+    },
+    ".opencode/commands/discover-goals.md": {
+      "ownership": "managed-tailored",
+      "upstreamSha256": "841c01a4a0cffc6989552ba6d8cb38d7ce740977c5ea0857e028410be51aad2f",
+      "installedSha256": "60f273d3f0851937def953a5121f5036a97257aa4986937eaa5b331a9c69100a"
+    },
+    ".opencode/docs/devcontainer.md": {
+      "ownership": "project-owned",
+      "upstreamSha256": "2ce860d79c32d6faf7724112b2a85a708fc24232e5f6562d4b7f89d9e335393c",
+      "installedSha256": "10df16dd6b88d2424cc43ef26d3e011c15827b5292da3e0254f5415e5ee95ffa"
+    },
+    ".opencode/docs/orchestrator-license.txt": {
+      "ownership": "managed",
+      "sourcePath": "research/template-license.txt",
+      "upstreamSha256": "33b92dd2f3c86b04ea00341ba042ddc0b2a1dd3b6c0e7465487d6708b195f31f",
+      "installedSha256": "33b92dd2f3c86b04ea00341ba042ddc0b2a1dd3b6c0e7465487d6708b195f31f"
+    },
+    ".opencode/skills/agent-maintenance/SKILL.md": {
+      "ownership": "managed-tailored",
+      "upstreamSha256": "23ca60a20f07e5194ad69574537fdb515d529bcade4db7c4e7f9b33e10d24341",
+      "installedSha256": "0b6c4a3923720cf1d4a4aa4f4ea1fc84c189e646eb58258e4563a9eae3847848"
+    },
+    ".opencode/skills/goals/SKILL.md": {
+      "ownership": "managed-tailored",
+      "upstreamSha256": "ceb368f407c458dac0808c1f00c032dadb00cef1f1b5dcc083d74cb88c96105f",
+      "installedSha256": "0ddf176e56932d7599dc51215052c03ff4f1ffd57eee4dcbb6ec75af93534786"
+    },
+    ".opencode/skills/logic-instruction/SKILL.md": {
+      "ownership": "project-owned",
+      "upstreamSha256": "8822550015d92ed72f3719b93bc7c85b283c5eb7078dd61088c36fb1d71f61c6",
+      "installedSha256": "03e58d88a484095cecad91b31ee0f623db9bb9f8119498f05b6e555698527c69"
+    },
+    ".opencode/skills/logic-instruction/references/scenarios.md": {
+      "ownership": "project-owned",
+      "upstreamSha256": "55f551a6d2a1c9bb83ea2fdaf5d5470cace16e0bf13b9a4a1254f2e8ee28c6c2",
+      "installedSha256": "55f551a6d2a1c9bb83ea2fdaf5d5470cace16e0bf13b9a4a1254f2e8ee28c6c2"
+    }
+  }
+}

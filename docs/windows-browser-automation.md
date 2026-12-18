@@ -10,7 +10,7 @@ If the command times out or is aborted, the direct CLI child is killed and the t
 
 ## Installation and integration check
 
-The project-local `.opencode/tools/browser_cli.ts` loads `scripts/playwright-cli.cjs` from the active project directory. Restart OpenCode after adding or changing the custom tool and its permissions. Then confirm `browser_cli` is offered to an authorized browser role, make a harmless `--version` call and inspect the structured returned output. A real browser workflow is not part of the launcher's unit tests. Integration proof that actual OpenCode dispatch returns reliably is still pending until tested in a restarted OpenCode process.
+OpenCode v2 discovers [the project plugin](../.opencode/plugins/browser_cli.js) under `.opencode/plugins/`. It registers `browser_cli` for Verifier and delegates to the [capture wrapper](../scripts/playwright-cli.cjs) using the active location as the working directory. No project-local plugin SDK install is required. The wrapper needs Node and `@playwright/cli` on PATH (or `PLAYWRIGHT_NODE_EXECUTABLE` and `PLAYWRIGHT_CLI_ENTRY` pointing to the respective files). Opening a browser also needs an installed browser. After plugin or permission changes, confirm dispatch in a fresh Verifier session; restart OpenCode if discovery is cached.
 
 Do not fall back to direct Bash or PowerShell browser invocations within Windows OpenCode when dispatch completion is unreliable. Direct CLI examples elsewhere in the vendored skill remain useful as manual reference outside that integration. Do not nest `opencode run` or browser CLI calls inside the same failing external ShellTool completion path as a supposed integration test.
 
@@ -19,16 +19,16 @@ Do not fall back to direct Bash or PowerShell browser invocations within Windows
 The isolated runner tests use fake CLI entrypoints and do not launch a browser:
 
 ```powershell
-node --test --test-name-pattern="captured runner|browser invocation" scripts/playwright-cli-capture.test.cjs
+node --test scripts/playwright-cli-capture.test.cjs scripts/playwright-cli-config.test.cjs scripts/playwright-cli-launcher.test.cjs
 ```
 
 That proves local process capture, timeout/abort behavior, and validation only. It does not prove OpenCode discovered the tool, applied permissions, or returned a live browser call to the caller. Verify those manually after an OpenCode restart, without routing the check through the known-failing nested ShellTool path.
 
 ### Restart acceptance check
 
-After restarting OpenCode in this repository, ask Design:
+After restarting OpenCode in this repository, ask Orchestrator:
 
-> Delegate to frontend-tester: use only browser_cli (no Bash/PowerShell browser calls). First call --version. Then use a unique owned session to open data:text/html,<title>playwright-cli-ready</title><h1>ready</h1>, evaluate document.title, and close that session. Make these separate tool calls. Record actual tool completion and each returned durationMs, exitCode, timedOut, and aborted value. Every simple call must finish within ten seconds. Confirm whether an unwanted terminal appears. On a timeout or infrastructure error, stop testing except for one targeted close of the owned session; do not retry, install anything, or use a shell fallback.
+> Delegate to Verifier: use only browser_cli (no Bash/PowerShell browser calls). First call --version. Then use a unique owned session to open data:text/html,<title>playwright-cli-ready</title><h1>ready</h1>, evaluate document.title, and close that session. Make these separate tool calls. Record actual tool completion and each returned durationMs, exitCode, timedOut, and aborted value. Every simple call must finish within ten seconds. Confirm whether an unwanted terminal appears. On a timeout or infrastructure error, stop testing except for one targeted close of the owned session; do not retry, install anything, or use a shell fallback.
 
 The tool inputs for that workflow are:
 
@@ -44,15 +44,6 @@ Acceptance requires returned tool results, not just a printed title: successful 
 leaves margin for normal dispatch overhead but cannot guarantee a wall-clock bound if OpenCode's event loop
 or host is stalled. Missing `browser_cli` means tool discovery/reload is incomplete; report the block rather
 than attempting the known-failing shell path.
-
-### Current evidence
-
-Independent regression execution passed all 16 cases in the launcher, captured-runner, and configuration
-test files (728 ms Node-reported total). Tests include timeout, cancellation, retained descendant output
-descriptors, output bounds, explicit Node resolution independent of OpenCode's executable, and the installed
-plugin's custom-tool return contract. Independent review found no remaining defects in the reviewed scope.
-These are browser-free checks, not evidence of an actual OpenCode-dispatched browser lifecycle. That final
-check remains pending until restart; do not mark automated readiness verified before it passes.
 
 For these script checks, every delegated shell invocation must explicitly use `timeout: 10000` milliseconds.
 Browser operations themselves must use `browser_cli`, not a script wrapped in ShellTool. An external shell

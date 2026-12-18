@@ -1,229 +1,72 @@
-# Reusable Devcontainer Guide
+# Reusable Devcontainer Command Guide
 
-This guide is the operational companion for an explicitly invoked `/devcontainer` workflow. It is
-not generated configuration or evidence that this project's environment is ready. Agent-setup
-reconciliation does not invoke the command, create or repair a container, install or migrate a
-runtime, authenticate, or copy credentials/sessions. The destination project owns its container
-configuration and documentation. Inspect and preserve its valid choices; never copy this template's
-container as a destination setup.
+This guide supports the explicitly invoked `/devcontainer` command. It adapts the repository where it is invoked; merely installing or editing the reusable assets never invokes the command or generates a container. It does not initialize goals or promise that host authentication is portable. The target project owns generated runtime configuration and README documentation.
 
-For onboarding, inspect the existing `.devcontainer` and Compose/lifecycle assets first. The default
-is an explicit `/devcontainer` continuation after compatible assets are available. Skipping needs a
-concrete user-supplied operational reason assessed against platform, security, toolchain, and
-reproducible-check needs; document a viable alternative and tradeoffs and obtain confirmation.
-Preference alone needs clarification. An unresolved decision leaves readiness pending. Runtime
-upgrades, credential/session copying, destructive replacement, persistent-data operations, and
-billable operations retain their distinct approval gates. Do not repeat a settled auth/init choice
-on rebuild, but do not infer an unmade choice or silently substitute another mode.
+Inspect and preserve a valid existing container; adapt reviewed gaps only, never regenerate blindly. Asset installation never invokes this command, installs/migrates runtimes, stages auth, copies sessions, or creates container files. Runtime migration, credential/session copy, and destructive replacement require separate approval. During `/devcontainer`, resolve the user's real initialization decision once; automate its approved setup on the supported create/rebuild path rather than leaving mechanical OpenCode initialization to the human. Do not repeat approval/mode questions at each rebuild. Keep unresolved decisions pending.
+
+## Destination baseline
+
+The existing source-only `.devcontainer` uses Node 22/Python and documented lockfile/Playwright setup; preserve its valid choices and safety boundaries. `docs/development-and-release.md` (project-root path) owns local commands and source-only prerequisites; `PUBLISHING.md` owns release decisions. Harness installation neither runs nor changes that container, and its readiness is not established by this guide. Do not require ignored book sources, `admin.secret` or encryption/production-service secrets for normal source-only development. Publishing/content generation are never pretests. Hosted comments/notification actions may mutate real Upstash data; source functions do not provide an isolated full stack. Do not import a template's CA, credentials, services, host Docker socket, privileged mode or secret mounts merely because the template used them. Prior approval applies only to its identified material, project and use, not automatically to this destination.
 
 ## Inspect and design
 
-- Inventory existing `.devcontainer`, Compose, lifecycle scripts, manifests/lockfiles, CI, native
-  libraries, services, toolchain constraints, and evidenced project build/lint/test/debug commands.
-  Preserve valid files, version pins, workspace paths, volume/service identities, auth choices, and
-  local improvements. Generate only missing files/services justified by evidence; never regenerate
-  an existing setup blindly or refresh a pin merely because a newer release exists.
-- Resolve the selected OpenCode release and actual runtime; inspect the exact release's compatibility
-  docs/schema and every shared file it loads. V2 discovers shared `.opencode` files. Preserve files
-  that exact-release evidence says are supported. If an actual incompatible field/plugin/API exists,
-  disclose the precise gap and proposed narrow migration; do not silently edit shared configuration,
-  weaken policy, invent an isolation switch, or upgrade a runtime. Runtime migration requires its
-  separate approval.
-- Use a non-root development user, stable workspace path, appropriate ownership, and an idempotent
-  lockfile-aware bootstrap where supported. Add a service only for an evidenced project dependency.
-  Runtime/build dependencies belong in the selected development environment and must be justified by
-  project evidence; do not install global host tools as an incidental step.
-- If OpenCode state is persisted, use a uniquely named per-project persistent data volume and protect
-  its DB plus SQLite WAL/SHM sidecars. Keep the database at the documented XDG/`OPENCODE_DB` path.
-  Initialization/ownership must serialize access and hold exclusive container ownership for the
-  container's lifetime. A second container sharing that state must be rejected before any database
-  access. Rebuild must retain the existing data and must never reseed it. Never mount the whole host
-  home or OpenCode config, use anonymous persistence, or suggest volume deletion / `down -v` as
-  routine cleanup. Document backup/restore and data-loss consequences.
-- Host and container lifecycle hooks are distinct. Do not assume an in-container hook can access
-  host data, that a bind source exists/is reachable by a remote Docker daemon, or that a CLI flow is
-  supported by every editor. Prove the selected create/rebuild path or report that integration
-  blocked; do not hand the user mechanical setup steps as if acceptance succeeded.
+- Inspect existing `.devcontainer` and Compose files before editing; preserve them and merge narrowly. Inventory manifests, lockfiles, version pins, CI, native libraries, browser tooling, services, and canonical build/lint/test/debug commands. Ask rather than invent a stack for an empty or ambiguous project.
+- Generate missing root `.devcontainer/devcontainer.json`, Dockerfile, and only necessary scripts/services. For existing setup, inspect the concrete gap and preserve valid selected releases, version pins, and project constraints; do not refresh them merely because a newer release exists. Select latest supported released versions only for genuinely unconstrained missing/generated choices or when the user explicitly requests a version refresh. If evidence shows an existing selection is incompatible or unsupported, disclose the specific gap and handle any required change through the relevant compatibility and approval gates. Resolve OpenCode's selected version from authoritative v2 release/distribution information when generating or explicitly refreshing it. V2 distribution is `npm install -g @opencode/cli` (not v1 `opencode-ai`); verify the installed executable's actual version string, v2 major, and relevant help. If an artifact format requires a version string, use the selected release's version string; this records the chosen resolution, not an enduring default pin. Do not ask the user to choose a version when no constraint or actual compatibility conflict exists. Do not install or download OpenCode merely while editing/installing the reusable assets.
+- **Gate usability on evidence of compatibility, not assumed incompatibility.** V2 discovers shared `.opencode` files. Identify the selected target release and actual installed runtime version; inspect that release's compatibility docs/schema and every shared file it loads. If exact-release evidence says the existing files remain supported, preserve them unchanged and proceed without an unnecessary migration or host-runtime isolation change. If an actual incompatible file/field/plugin/API is found, disclose its impact and proposed narrow migration, obtain approval before editing shared files, and otherwise report that the container runtime is not yet usable. Do not invent an isolation switch, silently migrate, or weaken policy.
+- Use a non-root dev user, fixed workspace path, proper ownership for mounted volumes, and a lockfile-aware, idempotent bootstrap. Install runtime, build, lint, test, debug, native, and browser dependencies only when project evidence requires them. Add a Compose service only for an evidenced external project service. Do not install global host tools as an incidental step.
+- Give OpenCode a uniquely named, stable per-project Docker named volume for its data database (including SQLite WAL/SHM sidecars) and any required state. Match XDG/`OPENCODE_DB` configuration to the persisted path. Initialize ownership safely; enforce one active container owner for the volume for the entire container lifetime, while allowing ordinary clients in that owner container to use OpenCode's managed shared service. Reject a second container before any database access. Never use anonymous storage or destructive `down -v` cleanup. Container rebuild/recreate must not seed over existing container data. Never mount the whole host home or OpenCode config.
+- Treat OpenCode initialization as generated setup, not a manual README procedure. Resolve and record the auth/init mode only when setting up a missing environment or when inspection shows initialization or a genuinely unresolved mode choice is needed. For ordinary refresh/rebuild, preserve the valid recorded mode and do not ask the user to repeat it; change it only through the applicable explicit choice and approval gates. Auth import/snapshot requires explicit approval to copy credentials (and v2 sessions where applicable); fresh no-auth initialization occurs only when explicitly chosen. Never silently switch a failed/unsupported import to no-auth. Automate the selected mode on the actual supported editor/CLI create and rebuild path; it must be idempotent, preserve a valid initialized volume, and not ask the user to repeat an already-made choice. No-auth is a real CLI/database initialization and readiness check, not a marker-only shortcut. A supported auth import is ready only after its verified import and supported non-secret account/provider checks succeed. Database readiness in no-auth mode does not mean authenticated-model readiness.
+- Respect actual lifecycle boundaries: host `initializeCommand` executes before container creation; container `postCreateCommand`/`postStartCommand` execute inside the container. Use an evidenced secure editor-native host integration or fully integrated host orchestration driving the documented creation path to stage host data; do not prescribe an unverified mount protocol, pretend an in-container hook can access host state, or claim direct editor readiness for unsupported clients. If the selected mode cannot be automated in a proven supported path, report OpenCode blocked and the environment partial; do not report successful setup or make a user perform mechanical copy/init commands. Normal project development must remain available when optional auth is unavailable.
+- Serialize initialization paths and validate the selected state before any ordinary database-open path. A helper can report setup success only when the plain `opencode` executable is usable and supported non-secret readiness metadata confirms the selected mode. It must safely skip a complete valid initialized database; never overwrite an existing database, sidecars, credentials, sessions, or partial state; preserve and diagnose incomplete state; and only mark success after the actual import or fresh no-auth initialization succeeds. Never mask a genuine blocker/error as success, including by accepting a blocked status code. Keep credentials out of logs/source/build/repo and do not use broad permission changes or auth during image build.
 
-## Evidence-led setup repair loop
+## Autonomous environment diagnosis and bounded repair
 
-The explicitly invoked setup agent owns narrowly scoped environment diagnosis and ordinary repairs
-within the user's authorized setup task. Design coordinates owners and does not execute tests.
-Unlike verification-only acceptance, setup may continue through a bounded, evidence-led repair
-loop toward a usable result; this is not permission for unlimited retries, unrelated changes, global
-installs, login, or destructive operations. Do not ask the user to say “keep going,” repeat supplied
-paths, locate accessible logs, or approve an already approved choice. Ask only for a genuine
-decision, access, or approval that evidence cannot establish safely.
+Orchestrator coordinates diagnosis and bounded repairs. The author owns setup and focused checks; independent verification is a separate stage. Use available sanitized logs before asking the human for missing access or decisions.
 
-1. Begin with read-only, narrow inspection of the relevant config/scripts and accessible
-   Dev Container/container/build logs. Identify the first causal error, not downstream noise.
-   Sanitize evidence; never dump logs, credential-bearing environment values, database contents, or
-   broad command output. Host CA/proxy inspection is limited to relevant names/paths and public
-   certificate metadata; do not print or search credential values.
-2. Make each bounded repair/rebuild attempt depend on new evidence. Use existing config as evidence
-   for a narrow adaptation, not permission to copy whole images/services/auth mounts or unrelated
-   files. Preserve host data and user changes. Operate only on invocation/validation-owned
-   containers; stopping pre-existing user work needs its own approval. Stop and report when safe
-   repair requires unavailable authority or would risk protected state.
-3. If network/TLS evidence points to a trust issue, inspect only relevant local examples/base-image
-   sources and the selected toolchain's actual trust behavior. Verify certificate identity,
-   fingerprint, provenance, and source against available evidence. Any prior certificate approval is
-   limited to the exact material, project, and use it covers; it does not transfer to this
-   destination. Obtain destination-specific approval for a new use/authority or unclear provenance.
-   If authorized and necessary, make public-root trust installation reproducible in relevant system
-   and tool-specific stores before network-dependent steps. Never copy private keys, proxy
-   credentials, netrc or other auth material into source/image/log/build args/workspace; use a
-   narrowly scoped external secret only if essential and supported. Never bypass TLS verification
-   (`NODE_TLS_REJECT_UNAUTHORIZED=0`, `strict-ssl=false`, equivalent flags), trust an intercepted
-   peer as a workaround, or import an unverified broad host bundle. Stop the trust change if safe
-   provenance cannot be established.
-4. Tighten a credential file's mode only if its owner/identity are unambiguous, it is a regular
-   non-symlink file, and the least-privilege change is non-destructive and within approved scope.
-   Reject ambiguous ownership, symlinks, or any risk of data loss; approval for one file/person is
-   not blanket authority for another.
-5. A verification-only worker is not the environment troubleshooter: report concise sanitized
-   first-cause evidence and stop. Design may coordinate read-only Scout discovery and an assigned
-   implementation owner's supported repair, with exclusive ownership between repair and fresh
-   verification-only revalidation. Never ask the verifier to inspect the host, discover corporate
-   setup, or repair configuration.
+- Start with read-only, narrowly targeted inspection of accessible local Dev Container/container/build logs, the relevant configuration and scripts, and the first causal error (not merely downstream failures). Sanitize evidence; report the pertinent error and source, never dump logs, environment/credential values, database contents, or broad command output. Inspect host CA/proxy configuration only for relevant names, paths, and public-certificate metadata; never print or search credential-bearing environment values.
+- Once evidence indicates a network/TLS issue, inspect only relevant referenced or nearby known local Dev Container examples and base-image sources, plus the specific installed toolchain's trust behavior. Reuse an already user-approved, enterprise-managed public root CA and its established installation pattern only within the project/use covered by that approval, and when the certificate identity, fingerprint, and source agree with existing evidence. Record the project-specific trust adaptation and make trust installation reproducible before network-dependent build steps and at runtime where needed. An approved public root certificate may be copied into generated project files when necessary; private keys, proxy credentials, netrc files, and other authentication material are never copied into source, image layers, logs, build args, or workspace. Use a narrowly scoped external/private build secret only if essential and supported, without persisting it in the image.
+- Install trust in the system store and the relevant Node/toolchain-specific stores or explicit CA variables where evidence requires them. Do not assume OS trust automatically covers Node or every package tool. Never bypass TLS verification with `NODE_TLS_REJECT_UNAUTHORIZED=0`, `strict-ssl=false`, equivalent flags, or by trusting an intercepted peer certificate. Do not blindly trust an unknown interception CA or import a broad host bundle when its policy/provenance is unclear. Request explicit approval for a new destination/use unless it is already covered, as well as for a genuinely new trust authority, unverifiable certificate provenance, or a step beyond mechanical copying of a verifiably approved public certificate within its approved project/use. If safe provenance cannot be established, stop that trust change and explain the specific blocker.
+- Tighten permissions on a regular credential file only when its owner and identity are unambiguous, it is not a symlink, and the change is least-privilege and non-destructive within the user's approved staging scope. Reject ambiguous ownership, symlinks, or any operation risking data loss. A prior approval is specific to its identified material and scope; never treat it as blanket authorization for other credentials or developers.
+- Use relevant existing configuration as evidence for a narrow repair, not as permission to copy entire images, services, authentication mounts, or unrelated configuration. Make a bounded number of reasonable repair/rebuild attempts, each driven by new evidence; do not loop indefinitely, install global host dependencies, initiate login, or make unrelated changes. Preserve host data and user changes. Manage only invocation/validation-owned containers; do not stop unrelated/user containers without approval. If genuinely blocked, request the smallest concrete decision or access item only after available evidence and safe in-scope repairs are exhausted.
+- A verification-only Verifier reports the first supported cause and stops without editing or further environment troubleshooting. Orchestrator may ask Scout for read-only source facts, route repairs to the author and request fresh verification after edits stop.
 
-## Authentication and host-snapshot compatibility gate
+## Authentication: inspect, disclose, and gate
 
-Authentication/session staging is optional and separate from making normal project development
-usable. Before either auth-file staging or a V2 database snapshot, disclose exactly what data would
-be copied and obtain explicit confirmation. A V2 DB snapshot can contain credentials and sessions;
-it is not an official auth-import interface. Preserve the host source and never expose its content.
-Inspect only installed CLI version/help, documented non-secret path metadata, and supported
-non-secret account/provider metadata. `opencode debug paths db|data|state|config|cache` is path
-metadata, not permission to open a database. Use disposable private XDG roots for version/help and
-ensure pre-initialization checks do not create persistent directories or contaminate a fresh
-volume. Account presence is not proof that a provider can import/authenticate, that a token is
-valid, or that inference works.
+Inspect CLI version/help and documented non-secret path metadata only; v2 `opencode debug paths db|data|state|config|cache` reports paths without starting a server or opening the database. Ensure pre-initialization metadata calls cannot create persistent XDG directories or leave state that blocks fresh-volume setup; use disposable private XDG roots for executable version/help and report known persisted debug paths without opening the database. Account/provider metadata must come from the installed version's supported interface and must not reveal credentials. Account presence is not proof every provider can import or authenticate. Before staging either auth format or a v2 DB snapshot, get explicit human confirmation and disclose that the copy can include credentials and, for v2, host sessions. A SQLite snapshot is not an official auth-import guarantee.
 
-Resolve the actual host data location including `XDG_DATA_HOME` and `OPENCODE_DB`, release channel,
-host platform, Docker daemon locality, source accessibility, and exact target V2 release. Do not
-bake developer-home paths into shared files. Optional staging must tolerate a missing/inaccessible
-source without breaking ordinary project development; report OpenCode blocked and environment
-partial rather than masking failure. Never login silently.
+Resolve the host's actual data location, including `XDG_DATA_HOME` / `OPENCODE_DB` overrides, release channel, platform (including Windows), and Docker daemon locality. Do not bake a developer home path into shared files. Any bind source must exist and be accessible to the Docker daemon. A preflight/lifecycle step must handle missing or inaccessible optional staging without breaking an otherwise usable container; report auth blocked and ask for the required access/path instead. Never login silently. For private staging on a non-POSIX host, use verified equivalent least-privilege ACLs rather than assuming POSIX mode numbers enforce privacy.
 
-### Host V1 auth-file import
+- **Host v1:** locate its existing `auth.json` without displaying it. If the exact container v2 release documents support for the legacy migration and provider, stage mode `0600` into the container-owned v2 data directory **before its first-ever database open**. Avoid bind-source assumptions: lifecycle must not depend on mounting a host path that might not exist. Use the verified host preflight for the approved auth-import mode or, only when explicitly selected, the verified fresh no-auth mode; ensure plain `opencode`, terminal, editor, and lifecycle launch paths share the appropriate startup guard. Serialize the entire first-use initialization/import under a lock; use same-filesystem atomic publication and write an initialized marker only after a fully successful import. If there is existing DB, sidecar, marker, or partial state, never overwrite or reseed; preserve and diagnose it and block unsupported import/recovery. Never delete the database or assume migration reruns. Verify provider via supported non-secret metadata; legacy migration does not prove every provider is supported. Document staging cleanup responsibility.
+- **Host v2:** never bind a live host database into a second server, raw-copy a running SQLite database/WAL, or open a snapshot using a release with unknown/older schema compatibility. A snapshot is allowed only after explicit confirmation to clone host sessions and credentials. Prefer the exact same v2 release; otherwise require documented and tested forward compatibility, using a disposable private copy. Use a supported SQLite online-backup API/tool to create a consistent snapshot in a private mode-`0700` staging directory outside workspace/build context; protect snapshot as mode `0600`. Mount read-only and seed once into a dedicated persistent volume using the same locked, atomic, success-marked initialization. Never assume this snapshot is an official auth import or invent a credential export/edit. Do not overwrite an existing DB, sidecars, or partial state. If exact compatibility is unknown, stop snapshot import; do not open host data blindly.
+- A snapshot is a one-time clone, not live/two-way credential sync. Later host auth changes do not propagate. Never reseed/overwrite container sessions on startup/rebuild. Any approved refresh requires a separate reviewed, supported procedure preserving sessions and credentials; otherwise report refresh unsupported. Repeated starts and rebuilds with the same data volume must leave its identity/data untouched.
 
-- Locate the existing `auth.json` through supported path metadata without displaying it. Import only
-  when the exact container V2 release documents the legacy migration and selected provider as
-  supported. Stage the approved source privately with mode `0600` (or a verified equivalent
-  least-privilege ACL on a non-POSIX host) into the container-owned V2 data area **before its first
-  database open**; do not rely on a bind mount to a possibly absent host path. A host preflight
-  should arrange the approved source on the supported create/rebuild path.
-- Every normal `opencode` entry point (CLI, terminal, editor, lifecycle task) must pass through the
-  appropriate guard before DB open. Serialize initial import, use same-filesystem atomic
-  publication, and mark completion only after import and supported non-secret account/provider
-  checks succeed. Keep the underlying executable private if a guarded launcher is required.
-  Document private staging cleanup ownership; never stage data into the repository, image, logs, or
-  build arguments.
-- A DB, sidecar, marker, or partial/unknown state means **do not import, overwrite, delete, or
-  reseed**. Preserve and diagnose it; report blocked unless a supported recovery is verified.
-  Legacy migration does not prove all providers are supported, and later DB changes are not written
-  back to `auth.json`.
+If the selected auth-import source is missing/unsafe, provider support is uncertain, the daemon cannot access the source, or safe snapshot/import cannot be verified, keep normal container/project development usable and keep host DB untouched. Report OpenCode blocked and the environment partial, with no success masked by a status fallback. Ask only for the necessary decision/access, never for mechanical staging or initialization. Do not call an explicitly chosen no-auth mode blocked merely because no credentials exist; report its database readiness separately from the absence of authenticated model access. Never put credentials in repo files, image layers, logs, build args, or broad host mounts. A restored V1 source may re-enter the guarded path only if the volume is still verified fresh; never rerun over partial data.
 
-### Host V2 SQLite snapshot
-
-- Never bind a live host database into a second server or raw-copy a running SQLite DB/WAL. Do not
-  open a snapshot with an older release or one whose schema compatibility is unknown. Use a
-  supported SQLite **online-backup API/tool** to create a consistent snapshot while following its
-  documented source-access constraints.
-- Prefer the exact same V2 release. A different target release requires documented and tested
-  forward compatibility against a **disposable private copy** before any import; never test
-  compatibility against the user's live DB. If exact compatibility or safe backup is unverified,
-  stop and leave host data untouched.
-- After explicit approval to clone credentials/sessions, place the backup in a private mode-`0700`
-  staging directory outside workspace/build context (or a verified equivalent private ACL on a
-  non-POSIX host) and protect the snapshot as mode `0600` or equivalent. Mount it read-only and seed
-  exactly once into the dedicated persistent volume via the same serialized, atomic, success-marked
-  initialization. Never invent credential export/edit or call the snapshot official auth import.
-- A snapshot is one-time, not live/two-way sync. Do not reseed/overwrite sessions on startup or
-  rebuild. A refresh needs a separately reviewed supported procedure. Repeated starts/rebuilds must
-  preserve the volume identity and data.
-
-### State and failure matrix
-
-| Condition | Required behavior |
-| --- | --- |
-| Selected auth source missing, unsafe, inaccessible to daemon, or provider support uncertain | Keep ordinary project/container development usable; block OpenCode before unsupported DB open; leave host data unchanged; report the exact access/compatibility gap. |
-| Fresh, approved V1 import or V2 snapshot succeeds | Mark initialized only after actual supported import and non-secret readiness checks; report source, provider and readiness evidence without secret values. |
-| Existing DB, sidecar, marker, unknown or partial state | Preserve; never overwrite/reseed/delete; report blocked unless a specific supported recovery has been verified. |
-| Explicitly selected no-auth mode | Perform actual fresh DB initialization/readiness; do not require credentials, but state clearly that no authenticated account/model readiness is proven. |
-| Import/snapshot fails or setup tool returns a status that could hide failure | Do not convert it to success or fall back silently. Keep the project usable, report OpenCode blocked/environment partial, and state the causal evidence. |
-| Host V1 source is restored after an approved missing-source block | Re-enter the guarded, serialized setup path; import only before first DB open and only if the volume is still verified fresh. Never assume a previous incomplete attempt can be rerun over data. |
+OpenCode v2 stores provider accounts in SQLite by default under `~/.local/share/opencode/opencode.db`; actual paths may change with XDG, `OPENCODE_DB`, or release channel. Supported legacy auth can be imported during database migration; later SQLite updates are not written back to `auth.json`. Do not assume compatibility or incompatibility from the v1 syntax alone: inspect matching v2 compatibility docs/schema and loaded shared files. Preserve supported existing files unchanged. Migrate only an evidenced incompatible project runtime config after separately reviewed approval. Do not silently edit shared v1 config or weaken policy. If a real incompatibility is not approved for migration, report that blocker even if v2 installation is generated.
 
 ## Persistence and generated README contract
 
-Generated documentation must distinguish observed facts, generated behavior, user decisions, and
-checks actually run. Record exact start/reopen/rebuild steps, canonical project build/lint/test
-commands and evidence, selected versions/constraints, workspace/services/mounts/ownership, which
-OpenCode setup is automated on supported create/rebuild paths, auth/init choice and provider/source
-verification, blockers, and backup/restore/data-loss behavior. State whether snapshot host data
-includes sessions/credentials, the private staging cleanup owner, and one-time refresh limits. List
-only genuine decisions/access/login needs as manual actions—not mechanical initialization. Clearly
-separate no-auth DB readiness from authenticated-model readiness and blocked OpenCode from a ready
-environment. Artifact version strings are selected resolutions, not perpetual defaults. Explain
-that container rebuild retains its named volume and deleting that volume loses sessions/credentials;
-never recommend volume deletion as routine cleanup. Preserve the same workspace path and persisted
-DB identity; concurrent servers must not access the same DB.
+Document exact start/reopen/rebuild and canonical project build/lint/test commands; which OpenCode setup steps are automated on the supported create/rebuild path; selected tool and OpenCode versions with resolution evidence and any user/project constraints; workspace path, services, mounts and ownership; chosen auth/init mode, source/provider verification, and blockers; snapshot host-data disclosure, external cleanup owner, and one-time refresh limits; and how to back up and restore the persistent data volume. List only actual user decisions, access, or login needs as manual actions—not mechanical initialization. Clearly distinguish no-auth database readiness from authenticated model readiness and blocked OpenCode from a ready environment. Version strings required by artifact formats record the chosen releases for this generated setup, not enduring defaults. Explain that container deletion/rebuild retains the named volume, while deleting that volume loses OpenCode sessions and credentials. Never suggest `docker compose down -v` or any volume deletion as routine cleanup. Session identity depends on keeping the same project workspace path and persisted OpenCode DB; concurrent servers must not open the same DB.
 
-## Exact acceptance checks
+Generated README statements must distinguish observed facts, generated behavior, human decisions, and checks actually run. Include the evidence for dependencies and canonical commands; list blockers and unsupported/untested claims plainly. Do not claim auth reuse, session persistence, or a successful build without acceptance evidence.
 
-Independent backend acceptance is assigned to a **fresh non-author `luna-worker` in
-verification-only scope**, separate from the generator. Author checks/self-review are not
-independent. The verifier may correct tests only against explicit intent; it cannot repair product
-or environment. If any check reports an environment/infrastructure failure, it returns sanitized
-first-cause evidence and stops. Design coordinates diagnosis; Scout is read-only; only the assigned
-implementation owner may make a supported repair, followed by a fresh verifier with exclusive
-stage ownership. UI/browser/accessibility/frontend-static/E2E remain exclusively with
-`frontend-tester`.
+## Independent validation
 
-When separately assigned and authorized, the acceptance set is:
+### Rebuild-ready handoff
 
-1. Validate against the selected release's matching schema and supported Dev Container
-   CLI/config path. Exercise the actual editor/CLI create **and** rebuild lifecycle, not only an
-   image build; use explicit timeouts of at least ten minutes for container build/start checks.
-2. Verify exact installed OpenCode V2 version; run only project-evidenced backend build, lint, and
-   tests. Check supported version/help/path metadata and prove these read-only checks leave the
-   persistent volume unchanged.
-3. Exercise the explicitly selected auth mode's real automated initialization. Require plain
-   `opencode` plus supported non-secret readiness checks for success. Test no-auth readiness
-   separately from authenticated account/model readiness; inspect provider metadata without login,
-   credential output, or inference.
-4. Exercise missing/unsafe/inaccessible optional auth source without breaking ordinary project
-   development. Verify OpenCode remains blocked before an unsupported DB open, failure cannot be
-   masked as success, and a restored V1 source proceeds only on a verified fresh volume.
-5. Cover fresh approved import, an already opened DB, sidecar/marker/partial state, unsupported
-   provider/compatibility, and failed/blocked initialization separately. Prove existing state is
-   preserved and no reseed/delete occurs. For no-auth, prove successful actual initialization
-   without host auth and make no authenticated-model claim.
-6. Verify a second container sharing the same persistent volume is rejected **before database
-   access**, while ordinary CLI clients in the owning container can use its managed shared service.
-   Confirm persistent identity/data survive rebuild and that metadata checks do not mutate it.
-7. Verify rebuild-ready handoff: inspect exact workspace/config labels and mounts before
-   replacement; gracefully stop only the invocation/validation-owned prior container that would
-   obstruct the next editor rebuild, including any canonical acceptance container, and confirm its
-   stopped state. Do not leave an owner running just because acceptance passed. A running handoff
-   needs an explicit user request and evidence the supported replacement flow stops the old owner.
-   Do not stop pre-existing user work without approval, delete volumes, weaken ownership locks, or
-   stop unrelated containers. Report final running/stopped state and how the user reopens/rebuilds
-   without an owner conflict; verify replacement handoff, not repeated startup in an already-running
-   container.
+Treat release of the old container's volume ownership as part of the create/rebuild workflow, not a manual follow-up. Inspect exact workspace/config labels and volume mounts before replacement and final handoff. Gracefully stop invocation/validation-owned containers that would obstruct the next editor rebuild, including a canonical project container started for acceptance, and confirm the stopped state. Do not leave such an owner running merely because acceptance passed. A running-container handoff requires an explicit user request and evidence that the supported replacement flow stops the old owner before starting its replacement. Scope any stop to the identified container; pre-existing user work needs stop approval unless already granted. Never delete volumes, weaken the lifetime lock, or indiscriminately stop Docker containers. The final report must state whether the project container is stopped or running and how the user can reopen/rebuild without a leftover-owner conflict. Verify the replacement handoff, not just repeated CLI startup against an already running container.
 
-These are conditional acceptance requirements, not checks run by authoring this guide. No
-devcontainer build/start/rebuild, auth operation, or environment-readiness check is part of the
-current agent-setup reconciliation. The target's existing Node 22/Python `.devcontainer` is retained;
-its readiness remains unknown. A separate continuation may consider `/devcontainer` only after
-explicit authorization and confirmation that its command and agent are available.
+Assign a fresh Verifier, independent of the author, to exercise the actual supported editor/CLI create and rebuild flow without edits. Use matching schema and CLI validation, allow at least 10 minutes for build/up, verify the installed OpenCode v2 version and run evidenced project checks. Only Verifier handles interactive browser evidence in the new stack. Inspect supported auth/provider metadata without login, credential output, or inference. For the explicitly selected mode, execute its real automated initialization and prove setup success requires plain `opencode` plus supported non-secret readiness checks. Test no-auth readiness separately from authenticated-account/model readiness. Exercise missing/unsafe optional auth source without breaking ordinary project development; verify blocked status is visible rather than converted to success. Confirm version/help/path metadata leaves the persistent volume unchanged. Verify a second container using the same volume is rejected before database access while ordinary CLI clients in the owning container can use its managed shared service. Verify an unknown/incompatible snapshot release is rejected before host DB access, and test initialization under concurrent launch attempts, repeated starts, pre-existing DB/sidecars, interrupted/partial state, and rebuild using the same initialized volume without reseeding or overwrite. Verify no real credentials are copied absent approval. Where supported without paid inference, create/list a harmless session using actual documented help/API, record its stable ID, workspace path and provider evidence, rebuild/recreate without deleting volumes, then confirm the same session ID, project path and provider remain. If harmless session creation/listing is impossible without inference or unsupported interfaces, say so and report persistence untested—never fabricate proof. Coordinate cleanup of validation-owned containers so volume ownership/locks are released; never stop user work without approval and never delete Docker volumes. On environment failure, report existing sanitized evidence and stop; Orchestrator routes authorized repair separately.
+
+For legacy auth, expose the guarded launcher as the normal `opencode` executable on PATH (including interactive terminals, lifecycle scripts, and editor tasks); keep the underlying binary in a private implementation path. This is startup ordering, not an agent permission restriction. Also verify that an unavailable required source leaves project development usable but blocks OpenCode setup and plain `opencode` before any unsupported DB open; restoring the source lets automated seeding proceed only on a verified fresh volume. Cover an already-opened database separately: preserve it and report blocked unless a supported recovery/import has been verified. For a chosen no-auth mode, verify the converse: automated initialization/readiness succeeds without host auth and makes no authenticated-model readiness claim.
+
+These are conditional acceptance requirements, not checks run by authoring or installing this guide.
 
 ## References
 
-- [OpenCode V2 docs](https://opencode.ai/v2/docs/)
-- [OpenCode V2 installation](https://opencode.ai/v2/install)
-- [OpenCode V2 CLI](https://opencode.ai/v2/docs/cli/)
-- [OpenCode V2 provider CLI](https://opencode.ai/v2/docs/cli/providers/)
-- [OpenCode V2 providers](https://opencode.ai/v2/docs/providers/)
-- [Docker Dev Container specification](https://containers.dev/implementors/json_reference/)
+- [OpenCode v2 docs](https://opencode.ai/v2/docs/)
+- [OpenCode v2 installation](https://opencode.ai/v2/install)
+- [OpenCode v2 CLI](https://opencode.ai/v2/docs/cli/)
+- [OpenCode v2 provider CLI](https://opencode.ai/v2/docs/cli/providers/)
+- [OpenCode v2 providers](https://opencode.ai/v2/docs/providers/)
+- [Docker devcontainer specification](https://containers.dev/implementors/json_reference/)

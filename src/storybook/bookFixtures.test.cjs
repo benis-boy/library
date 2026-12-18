@@ -54,6 +54,22 @@ function loadHarness() {
   return { ...harness, window, originalFetch, forwarded };
 }
 
+test('Reader Mode inherits portrait while App sizing cases and desktop resets keep their own viewports', async () => {
+  const { preVisit } = loadTs('.storybook/test-runner.ts').exports.default;
+  const { toId, storyNameFromExport } = await import('storybook/internal/csf');
+  const visits = [];
+  const page = { setViewportSize: async ({ width, height }) => visits.push([width, height]) };
+  for (const [suite, story] of [
+    ['Reader Mode', 'NewStoryWithoutAnOverride'],
+    ['App/Whole App', 'TouchHeaderControlsMatchAt375x812'],
+    ['App/Whole App', 'TouchHeaderControlsMatchAt390x844'],
+    ['App/Whole App', 'DesktopReaderWheelRecoversAtTheClampedTop'],
+  ]) {
+    await preVisit(page, { id: toId(suite, storyNameFromExport(story)) });
+  }
+  assert.deepEqual(visits, [[390, 844], [375, 812], [390, 844], [1280, 720]]);
+});
+
 test('fixture navigation exposes exactly resolvable metadata and synthetic chapter HTML', () => {
   for (const book of ['PSSJ', 'WtDR', 'SoWB']) {
     const manifest = fixtures.getStorybookChapterManifest(book);

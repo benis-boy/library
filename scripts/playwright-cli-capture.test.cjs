@@ -1,5 +1,5 @@
 const assert = require('node:assert/strict');
-const { mkdtempSync, rmSync, writeFileSync, readFileSync, mkdirSync } = require('node:fs');
+const { mkdtempSync, rmSync, writeFileSync, mkdirSync } = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
@@ -74,41 +74,40 @@ test('Node executable override is case insensitive, validated, and independent o
   } finally { rmSync(f.directory, { recursive: true, force: true }); }
 });
 
-test('custom tool execute matches installed helper contract from a nested session directory', async () => {
-  const { pathToFileURL } = require('node:url');
-  const ts = require('typescript');
-  const toolPath = path.join(__dirname, '..', '.opencode', 'tools', 'browser_cli.ts');
-  const helperPath = path.join(__dirname, '..', '.opencode', 'node_modules', '@opencode-ai', 'plugin', 'dist', 'tool.js');
-  const helperTypes = readFileSync(helperPath.replace(/\.js$/, '.d.ts'), 'utf8');
-  assert.match(helperTypes, /export type ToolResult = string \| \{/);
-  assert.match(helperTypes, /output: string/);
-  const source = readFileSync(toolPath, 'utf8')
-    .replace('"@opencode-ai/plugin"', JSON.stringify(pathToFileURL(helperPath).href))
-    .replace('import.meta.url', JSON.stringify(pathToFileURL(toolPath).href));
-  const compiled = ts.transpileModule(source, {
-    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
-    reportDiagnostics: true,
-  });
-  assert.deepEqual(compiled.diagnostics, []);
-  const { default: definition } = await import(`data:text/javascript;base64,${Buffer.from(compiled.outputText).toString('base64')}`);
+test('browser invocation via v2 plugin enforces permissions and captures output in the active location', async () => {
+  const { default: plugin } = await import('../.opencode/plugins/browser_cli.js');
   const f = fixture(`process.stdout.write(JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd() }));`);
   const savedEntry = process.env.PLAYWRIGHT_CLI_ENTRY;
   try {
     const cwd = path.join(f.directory, 'nested');
     mkdirSync(cwd);
     process.env.PLAYWRIGHT_CLI_ENTRY = f.entry;
-    const context = { directory: cwd, worktree: f.directory, abort: new AbortController().signal };
+    let definition;
+    const permission = { assert: async () => { throw new Error('session denied'); } };
+    await plugin.setup({
+      location: { directory: cwd }, permission,
+      tool: { transform: (register) => register({ add: (tool) => { definition = tool; } }) },
+    });
+    assert.equal(definition.name, 'browser_cli');
+    assert.equal(definition.options.permission, 'browser_cli');
+    const context = { agent: 'verifier', signal: new AbortController().signal, sessionID: 'test', messageID: 'msg', id: 'call' };
+    await assert.rejects(definition.execute({ command: 'list' }, { ...context, agent: 'worker' }), /restricted/);
+    await assert.rejects(definition.execute({ command: 'list' }, context), /session denied/);
+    permission.assert = async (request) => {
+      assert.equal(request.agent, 'verifier');
+      assert.equal(request.action, 'browser_cli');
+      assert.equal(request.sessionID, 'test');
+    };
     const result = await definition.execute({ command: 'snapshot', args: [], session: 'owned-fixture' }, context);
-    assert.equal(typeof result.output, 'string');
-    assert.equal(result.title, 'Playwright CLI: snapshot');
-    const captured = JSON.parse(result.output);
+    assert.equal(typeof result.content, 'string');
+    const captured = JSON.parse(result.content);
     assert.equal(captured.exitCode, 0, captured.stderr);
     assert.deepEqual(JSON.parse(captured.stdout), { args: ['-s=owned-fixture', 'snapshot'], cwd });
     assert.equal(captured.timedOut, false);
     assert.equal(captured.aborted, false);
     assert.deepEqual(result.metadata, { ...captured, session: 'owned-fixture' });
     const rejected = await definition.execute({ command: 'close-all', args: [] }, context);
-    assert.equal(JSON.parse(rejected.output).exitCode, 2);
+    assert.equal(JSON.parse(rejected.content).exitCode, 2);
     assert.deepEqual(rejected.metadata, { rejected: true });
   } finally {
     if (savedEntry === undefined) delete process.env.PLAYWRIGHT_CLI_ENTRY;

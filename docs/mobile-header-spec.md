@@ -1,6 +1,6 @@
 # Mobile reader header and navigator specification
 
-This specification records the approved mobile-reader outcomes in the [product goal tree](../.opencode/skills/goal-oriented-design/references/goal-tree.md#g1--uninterrupted-mobile-reader-mode). It defines behavior, not a CSS architecture. The header means the website header, not native browser chrome; the navigator is the chapter-navigation control.
+This specification records the approved mobile-reader outcomes in the [product goals](../.opencode/docs/goals.md#g1--uninterrupted-mobile-reading). It defines behavior, not a CSS architecture. The header means the website header, not native browser chrome; the navigator is the chapter-navigation control.
 
 ## Approved behavior: header option 1b + distance qualification B
 
@@ -68,7 +68,7 @@ Acceptance coverage should independently assert:
 - navigator preservation during ordinary up/down scrolling, content interaction, and header hide/reveal, plus its deliberate reveal action;
 - Next Chapter preserving hidden controls, route identity, and top-of-chapter arrival through the story, without treating restoration as startup or reveal intent.
 
-The [product proof inventory](../.opencode/skills/goal-oriented-design/references/e2e-proof.md#mobile-reader-mode-g1) records current Storybook coverage, per-leaf gaps, environments, and proof qualification. Existing fixture-based stories use mocked app dependencies and synthetic/programmatic movement; they are supporting regression coverage, not qualifying production-environment E2E proof. Native iOS Safari and Android Chrome boundary behavior remains unverified.
+The [product proof inventory](../.opencode/docs/goal-proof.md#mobile-reader-mode-g1) records current Storybook coverage, per-leaf gaps, environments, and proof qualification. Existing fixture-based stories use mocked app dependencies and synthetic/programmatic movement; they are supporting regression coverage, not qualifying production-environment E2E proof. Native iOS Safari and Android Chrome boundary behavior remains unverified.
 
 ## Unselected alternatives
 
