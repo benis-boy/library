@@ -8,7 +8,7 @@ This guide is for safely checking library, reader, gallery, settings, supporter-
 
 - The shipped frontend is the Vite React/TypeScript SPA under `src/`; runtime book and gallery data is supplied under `public/`.
 - `npm run build` runs `tsc -b && vite build`. `npm run lint` runs ESLint.
-- There are no checked-in `.github` workflows and no root quality-test/CI script. Do not treat a successful push or a GitHub Pages hosting configuration as evidence that build, lint, or behavior checks ran. The repository alone also does not establish what build checks may be configured in an external hosting account.
+- There are no checked-in `.github` workflows. `npm test` runs Node suites only. Do not treat a successful push or a GitHub Pages hosting configuration as evidence that build, lint, or behavior checks ran. The repository alone also does not establish what build checks may be configured in an external hosting account.
 - `npm run deploy` invokes `gh-pages -d dist`; its `predeploy` hook runs `npm run build`. It publishes the static app to the `gh-pages` branch, separately from the source branch. This is a release action, not a pretest.
 - `pipeline.ps1` is a content regeneration and publishing tool, not a safe frontend pretest. Even without `--book` it processes gallery assets/manifest, updates general cache versions and `src/cacheVersions.json`, and may run strict gallery review. With `--book`, it also regenerates selected book outputs and book cache versions. Its `--commit` mode does `git add .`, may commit all staged and worktree changes, pushes the current branch, may force-update the orphan `origin/netlify` branch through `deployment/deploy-netlify.ps1`, and then runs the GitHub Pages deploy. A missing remote `netlify` branch makes the pipeline stop before the Pages deploy. Do not use `--commit` as routine verification.
 - `netlify.toml` names the functions directory but has a placeholder `echo` build command; it does not build or start a local full stack. The existence of Netlify function source does not prove the hosted function deployment, environment variables, or endpoint configuration.
@@ -26,7 +26,19 @@ npm run lint
 
 These are local checks. `npm ci` replaces the local `node_modules` tree based on the lockfile; it does not stage or commit files. Review `git status` before and after any verification, and do not run the publishing pipeline or deployment commands just to validate changes.
 
-There is no root unit-test script. Run the focused Node regression suites directly:
+### Offline Node tests
+
+With Node 22.14 or later and project dependencies already installed, run all Node suites or select files and directories from the repository root:
+
+```sh
+npm test
+npm test -- netlify/functions
+npm test -- scripts/run-unit-tests.test.cjs src/storybook/bookFixtures.test.cjs
+```
+
+`scripts/run-unit-tests.mjs` discovers `.test.cjs`, `.test.js` and `.test.mjs` files under `scripts`, `src` and `netlify/functions`. It skips links, hidden directories, `node_modules`, `build`, `dist`, `out`, `coverage` and `storybook-static`. Use literal relative paths with on-disk spelling, either slash style and quotes around spaces. Overlapping selections run once. A typo or empty selection stops the whole run before execution; no discovered tests or a failing suite also returns nonzero.
+
+Run only in a trusted checkout: matching files, including untracked ones, execute as code. The runner uses Node built-ins and does not install dependencies or launch Storybook interactions or browser E2E. Some suites use local subprocesses and loopback sockets. For focused checks you can still invoke Node directly:
 
 ```powershell
 node --test netlify/functions/patreon-oauth/patreon-oauth.test.cjs
@@ -67,7 +79,7 @@ Linux machines may need the browser system libraries as well; Playwright provide
 
 The mobile-reader G1 regression stories can be selected in the portable runner with `npm run test-storybook -- -- --includeTags mobile-reader-g1`; the legacy Windows runner remains available as `npm run test-storybook:windows -- -ExtraArgs '--includeTags','mobile-reader-g1'`. The Reader Mode stories cover the approved reader motion policy with generated synthetic chapter HTML, projected metadata, and mocked comments. Coverage checks scroll-linked intermediate travel, distance-only upward qualification and waiting, diagonal movement, endpoint snapping, coalesced compensation/reversal, multi-touch cancellation, recovery at multiple depths, top-boundary continuation and fresh gestures, wheel-run completion and reversal, independent navigator behavior, and Next Chapter preservation. These remain fixture-based Chromium interactions using programmatic scrolling/synthetic touch; they do not prove native iOS Safari or Android Chrome boundary, momentum, or OS-gesture behavior, nor production-service integration.
 
-The `App/Whole App` flows exercise navigation, reading, and gating; the `App/Notifications` and `Comments/Thread` flows use in-memory mocks. `FullAppHarness` substitutes a mock Patreon provider, and comments stories substitute a mock comments API. These flows check frontend behavior only, not real Patreon, Netlify, or Upstash integration. To explore these interactions manually, run `npm run storybook` and open `http://localhost:6006/`.
+The `App/Whole App` flows exercise navigation, reading, and gating; the `App/Notifications` and `Comments/Thread` flows use in-memory mocks. `FullAppHarness` substitutes a mock Patreon provider and clears the comment-load cache when installing and removing a mock comments dataset. This isolates stories that reuse the same chapter and reader. In notification interactions, scope clicks to the notification article: a matching comment can also be mounted behind the dialog. These flows check frontend behavior only, not real Patreon, Netlify, or Upstash integration. To explore these interactions manually, run `npm run storybook` and open `http://localhost:6006/`.
 
 Storybook copies only selected public assets (`assets/`, `homepage-preview.png`, and `pfp.png`); it does not copy production navigation or chapters over the synthetic fixtures. This keeps fixture data out of the shipped frontend and avoids copying root book sources into `storybook-static`. Do not treat the mock stories as real Patreon, Netlify, or Upstash integration evidence.
 
@@ -87,9 +99,55 @@ The endpoint requires a loopback socket and an explicit `localhost` or `127.0.0.
 
 This `admin.secret` file is only a trusted, developer-provided saved local Patreon verifier response used for optional development login. Validation checks its structure only, not a signature or live eligibility. Fabricated fields do not establish a real signed comments identity or valid decryption keys; a saved real identity can still act against the hosted comments service. It is distinct from the deployment encryption key files. Actual encryption keys remain required for intentionally encrypting paid book data; optional local authentication does not change the content-publishing requirements.
 
+### Bounded reader stress runs
+
+Use the reader runner instead of starting Vite and looping `node --test` by hand. It builds once, uses a single owned loopback preview, runs each iteration in a new Node test process and stops at the first failure or timeout. A focused run does not replace full regression checks.
+
+```powershell
+npm run test:stress:reader '--' --webkit --repeat=10 '--test-name-pattern=direct tap'
+npm run test:stress:reader '--' --repeat=5 '--test-name-pattern=G2.2.*retry' --iteration-timeout-ms=60000 --total-timeout-ms=300000
+```
+
+Chromium is the default. Stress runs default to 10 iterations (1–100), 2 minutes per iteration and 15 minutes overall. `test:e2e:mobile-reader` and `test:reader:webkit` use the same supervisor for one iteration with a 10-minute iteration limit and 15-minute total. Both deadline options take positive integer milliseconds (maximum 30 minutes per iteration, 60 minutes overall). The total clock includes the build, preview startup, all iterations and shutdown. The first deadline wins. Allow time for cleanup beyond that deadline before any external job limit.
+
+`scripts/reader-watchdog.cjs` runs outside the build and preview worker. On timeout it targets that worker's process tree (Windows) or dedicated process group (POSIX) and exits **124**. A cleanup warning means termination was not confirmed. The summary separates completed passes and failures, the timed-out iteration, and unfinished work. A timeout during startup or shutdown still fails the run even if no iteration timed out. Empty selections and skipped tests are not passes. Check the individual TAP titles as well as the iteration counts.
+
+`npm test -- scripts/run-mobile-reader-e2e.test.cjs` uses disposable fixtures, including a hanging test with a child process and a stalled preview shutdown. It checks that the owned port can be rebound. It never launches the app or a browser.
+
+### Reading continuity across interruptions (G2)
+
+Use `npm run test:e2e:mobile-reader` for both motion and continuity. The G2 journeys locate a paragraph in the middle of real public SoWB prose, then check that the same paragraph is visible after dismissing navigation, rotating the viewport, and using Home → Continue with and without a font-size change. The reader must still accept a new touch pan. A matching chapter URL alone is not enough. The interruption tests also abort one local chapter request for Retry and hold another until a newer navigator selection has loaded, then release the stale request. These are controlled network conditions, not live outage tests.
+
+`npm run test-storybook` includes the mocked inbox, attachment and paragraph-comment return paths. They check the original or intentionally targeted passage, dismissal of overlays, hit testing and resumed scrolling. The G1 tag alone does not collect them. In Windows PowerShell, use `npm run test-storybook '--' '--includeTags' 'mobile-reader-g1'` for the narrower reader set and confirm collection.
+
+Bookmarks retain the original numeric offsets and may also store a paragraph index, fraction, width and font description. They contain no prose. `npm test -- src/storage/readerScroll.test.cjs` checks the legacy and malformed-anchor fallback. Explicit Next Chapter arrivals and notification targets are not ordinary bookmark resumes.
+
+### WebKit compatibility before native iOS verification
+
+On Windows or WSL, use the project's Playwright version and install its WebKit binary in the same environment that runs the tests:
+
+```sh
+npx playwright install webkit
+npm run test:reader:webkit
+```
+
+Linux may also need WebKit's system libraries. If using `PLAYWRIGHT_BROWSERS_PATH`, set it consistently for installation and execution. Keep Chromium installed for the independent `test:e2e:mobile-reader` checks.
+
+`tests/reader-webkit.cjs` uses the same loopback production build and public SoWB chapters as the Chromium runner. It runs iPhone SE and iPhone 13 portrait profiles and iPhone 13 landscape. Fresh contexts block service workers, external requests and writes. The tests use browser taps for navigation, programmatic scroll displacement and synthetic iframe contacts for header tracking, qualification, top recovery and edge arbitration. They check actual layout and control state, not native finger delivery. Blocking external assets also means these checks do not certify remote font loading.
+
+[Playwright WebKit](https://playwright.dev/docs/browsers#webkit) is a patched engine, not branded Safari. Neither Windows nor WSL can run [Xcode's iOS Simulator](https://developer.apple.com/xcode/system-requirements/). If an authorized Mac becomes available, serve the same production build there on loopback, open the reader URL in Safari and choose [Develop → Enter Responsive Design Mode → Open with Simulator](https://developer.apple.com/documentation/safari-developer-tools/responsive-design-mode). Test inside **Simulator Safari**, not the viewport preset. Use [Safari Web Inspector](https://developer.apple.com/documentation/safari-developer-tools/inspecting-ios) to compare the checklist below with the toolbar expanded/collapsed, in both orientations, and during interrupted drags. Check the actual visible viewport, first and last prose, and the timeline for long frames or unexpected scroll jumps. Simulator does not reproduce phone GPU performance. A cloud Mac or device service requires separate access and approval before transferring code or exposing a preview.
+
+Keep both SE navigation cases: one lets the browser automation scroll the target into view during `tap()`, the other scrolls it into view first. Inspect `nextTrace` failure samples relative to `click` so positioning before a tap is not confused with destination restoration. On Simulator, also compare the reader's `100vh` bounds and the navigator's `100dvh` bounds to `visualViewport.height` as Safari's toolbar changes. [WebKit's viewport units](https://webkit.org/blog/12445/new-webkit-features-in-safari-15-4/) can differ when browser controls take up space; fixed profile dimensions do not simulate this.
+
+From Windows/WSL without a Mac, [hosted iOS Simulator Safari](https://docs.saucelabs.com/web-apps/live-testing/live-cross-browser-testing/#test-on-a-mobile-browser) is an alternative to local Xcode. Select a virtual iOS device rather than a desktop Safari viewport. A local-only preview would need a separately approved private connection restricted to that preview. Do not expose the workspace or dev server.
+
+Reserve physical-device testing for one consolidated final pass after automated checks and other work are complete. A simulated result cannot certify physical smoothness or replace device evidence.
+
 ### Native iOS reader verification
 
-The production-preview automated reader command is `npm run test:e2e:mobile-reader`. It builds the shipped frontend and exercises real public SoWB content with native Chromium/CDP touch panning, without chapter mocks, while rejecting non-read HTTP requests. Use the unfiltered command for mobile-reader acceptance; confirm actual collected tests before treating any forwarded selector as isolated coverage. These checks belong to the frontend tester, not the product/test author. Chromium native panning is not physical iOS/Android proof, and unsecured SoWB does not cover supporter-access boundaries.
+The production-preview automated reader command is `npm run test:e2e:mobile-reader`. It builds the shipped frontend and exercises real public SoWB content without chapter mocks. The browser context blocks service workers, external requests and non-read HTTP requests before sending them. Use the unfiltered command for mobile-reader verification; confirm actual collected tests before treating any forwarded selector as isolated coverage. Chromium native panning is not physical iOS/Android proof, and unsecured SoWB does not cover supporter-access boundaries.
+
+The frontend tester owns these checks, not the product/test author. The startup check taps Home but only checks actionability for external Patreon controls. Chromium/CDP touch cases include intermediate paint during a held downward drag and recovery at different prose depths. The desktop case wheels over the embedded chapter itself: at the top, no outer scroll delta is available and iframe wheel events do not bubble to the parent document.
 
 Reader fixture regressions also cover keyboard focus followed by touch reading and input immediately after chapter arrival. The latter distinguishes commit/loading/document lifecycle from the legacy timed readiness indicator. The two App scroll-behavior stories install scrollable reader fixtures before route entry and restore their fetch/bookmark/history state after leaving the reader. A Next Chapter assertion includes loading and delayed restoration, not merely the first new iframe body.
 
@@ -132,16 +190,10 @@ The comments client has a hardcoded hosted Netlify function URL in both dev and 
 
 Reopen the repository in its devcontainer (`Dev Containers: Reopen in Container`). The setup uses a maintained Node 22 Debian Bookworm image, adds Python 3, then runs `.devcontainer/setup.sh` as the non-root `vscode` user. The script installs exactly the lockfile dependencies with `npm ci`, followed by the Chromium revision selected by the locally installed Playwright package and its supported Linux system dependencies (`npx playwright install --with-deps chromium`). The image's passwordless `sudo` is used only inside the container for those apt dependencies. Setup does not run tests, start the app, or access secrets. It needs network access to the container registry, npm registry, and Playwright browser downloads; rebuilding after the base image or lockfile changes is safe and repeatable. No host Docker socket, privileged mode, repository-wide Docker build context, or secret mount is configured. The source-only setup does not need ignored `book-data/` or `admin.secret` files; it is not intended for content generation tools that require private source or encryption keys.
 
-After creation, run this next-session verification set from the repository root. The seven Node commands cover the checked-in regression files; Python tests use disposable fixtures. None of these commands publishes or regenerates content:
+After creation, run this next-session verification set from the repository root. `npm test` discovers the Node regression files; Python tests use disposable fixtures. None of these commands publishes or regenerates content:
 
 ```sh
-node --test netlify/functions/patreon-oauth/patreon-oauth.test.cjs
-node --test scripts/playwright-cli-config.test.cjs
-node --test scripts/playwright-cli-capture.test.cjs
-node --test scripts/playwright-cli-launcher.test.cjs
-node --test scripts/run-storybook-tests.test.cjs
-node --test src/storybook/bookFixtures.test.cjs
-node --test scripts/localDevAuth.test.cjs
+npm test
 python3 -m unittest deployment.test_create_htmls
 npm run build
 npm run lint

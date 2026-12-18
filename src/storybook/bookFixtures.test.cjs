@@ -49,6 +49,7 @@ function loadHarness() {
     react: {}, 'react/jsx-runtime': {}, 'react-router-dom': {}, '../App': {},
     '../context/ConfigurationProvider': {}, '../context/LibraryProvider': {},
     '../context/ConfigurationContext': {}, './commentsApiMock': {}, './MockPatreonProvider': {},
+    '../comments/comment-load-cache': loadTs('src/comments/comment-load-cache.ts').exports,
     './bookFixtures': fixtures,
   }, { window });
   return { ...harness, window, originalFetch, forwarded };

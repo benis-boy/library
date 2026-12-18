@@ -21,5 +21,9 @@ Honor the current task and role boundaries; a correction supersedes conflicting 
 
 ### Which check exercises it?
 
+Bound every test command with an outer deadline that stops the whole run, including startup, retries and teardown. A per-test timeout or a shell wait that backgrounds the command is not enough. Cap attempts; never use unbounded ad hoc loops (e.g. retrying WebKit via `node --test`). On timeout, stop and report incomplete evidence. On every exit, clean up only processes and resources the run created; never kill unrelated processes or change permissions to get a check through.
+
+- `npm test` → `scripts/run-unit-tests.mjs`: [offline Node suites and literal path selectors](docs/development-and-release.md#safe-frontend-pretest), not Storybook interactions or browser E2E.
 - `npm run test-storybook` → `scripts/run-storybook-tests.mjs` → `src/**/*.stories.tsx`. For missing fixtures, `.storybook/main.ts` serves/emits synthetic navigation; `src/storybook/FullAppHarness.tsx` intercepts metadata and chapter fetches using `src/storybook/bookFixtures.ts`. Comments mocking requires `commentsApiMockState` in that harness.
 - `npm run test:e2e:mobile-reader` → `scripts/run-mobile-reader-e2e.cjs` → `tests/mobile-reader.e2e.cjs`: production preview, public SoWB chapters and Chromium touch panning, not paid access or physical-device proof.
+- Reader stress (PowerShell): `npm run test:stress:reader '--' --webkit --repeat=10 "--test-name-pattern=direct tap"`. Omit `--webkit` for Chromium (default). A filtered stress run does not replace the unfiltered G1 preview check.

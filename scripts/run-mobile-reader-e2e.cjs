@@ -1,9 +1,10 @@
 const { spawn, spawnSync } = require('node:child_process');
 const path = require('node:path');
 const fs = require('node:fs');
+const { createInterface } = require('node:readline');
+const { supervise } = require('./reader-watchdog.cjs');
 
 const root = path.resolve(__dirname, '..');
-const testFile = path.join(root, 'tests', 'mobile-reader.e2e.cjs');
 
 const fail = (message) => {
   console.error(`Mobile reader E2E prerequisite failed: ${message}`);
@@ -47,15 +48,27 @@ const loadPublishedStory = () => {
   return manifest.chapters;
 };
 
-const parseTestNamePattern = (args) => {
-  if (args.length === 0) return [];
-  if (args.length === 1 && args[0].startsWith('--test-name-pattern=')) {
-    return args;
+const parseOptions = (args) => {
+  const stress = args[0] === '--stress';
+  const options = { webkit: false, repeat: stress ? 10 : 1, iterationMs: stress ? 120000 : 600000, totalMs: 900000 };
+  const limits = { '--repeat': ['repeat', 100], '--iteration-timeout-ms': ['iterationMs', 1800000], '--total-timeout-ms': ['totalMs', 3600000] };
+  const seen = new Set();
+  for (let i = stress ? 1 : 0; i < args.length; i++) {
+    const [key, value] = args[i].split(/=(.*)/s);
+    if (seen.has(key)) throw new Error(`duplicate option ${key}`);
+    seen.add(key);
+    if (key === '--webkit' && value === undefined) options.webkit = true;
+    else if (key === '--test-name-pattern') {
+      options.pattern = value ?? args[++i];
+      if (!options.pattern?.trim()) throw new Error('empty test selector');
+      new RegExp(options.pattern);
+    } else if (Object.hasOwn(limits, key) && (stress || key !== '--repeat')) {
+      const [field, max] = limits[key];
+      if (!/^[1-9]\d*$/.test(value) || Number(value) > max) throw new Error(`${key} must be 1–${max}`);
+      options[field] = Number(value);
+    } else throw new Error(`unsupported option ${key}`);
   }
-  if (args.length === 2 && args[0] === '--test-name-pattern' && args[1]) {
-    return args;
-  }
-  throw new Error('only the focused Node test selector --test-name-pattern <regular-expression> is accepted');
+  return options;
 };
 
 const runProductionBuild = () => {
@@ -70,14 +83,43 @@ const runProductionBuild = () => {
   if (result.status !== 0) throw new Error(`npm run build exited with status ${result.status}`);
 };
 
-const run = async () => {
+const runIteration = async (testFile, pattern, baseUrl) => {
+  const nodeArgs = ['--test', '--test-reporter=tap', '--test-timeout=600000', '--test-concurrency=1'];
+  if (pattern) nodeArgs.push(`--test-name-pattern=${pattern}`);
+  nodeArgs.push(testFile);
+  const child = spawn(process.execPath, nodeArgs, {
+    cwd: root, stdio: ['ignore', 'pipe', 'inherit'],
+    env: { ...process.env, MOBILE_READER_E2E_BASE_URL: baseUrl },
+  });
+  let empty = false;
+  let passed = false;
+  let skipped = false;
+  // Node can report the file itself as a pass after an empty nested TAP plan.
+  createInterface({ input: child.stdout }).on('line', line => {
+    console.log(line);
+    if (/^1\.\.0\b/.test(line)) empty = true;
+    if (/^# pass [1-9]/.test(line)) passed = true;
+    if (/^# (?:skipped|cancelled|todo) [1-9]/.test(line)) skipped = true;
+  });
+  const code = await new Promise((resolve, reject) => {
+    child.once('error', reject);
+    child.once('close', status => resolve(status ?? 1));
+  });
+  if (code) return code;
+  if (!passed || empty || skipped) {
+    console.error('Incomplete test collection: missing passes, empty selection or skipped cases.');
+    return 1;
+  }
+  return 0;
+};
+
+const run = async ({ webkit, repeat, pattern }) => {
   let previewServer;
-  let testProcess;
 
   try {
     const chapters = loadPublishedStory();
-    const testNamePattern = parseTestNamePattern(process.argv.slice(2));
-    if (!fs.existsSync(testFile)) throw new Error('tests/mobile-reader.e2e.cjs is missing');
+    const testFile = path.join(root, 'tests', webkit ? 'reader-webkit.cjs' : 'mobile-reader.e2e.cjs');
+    if (!fs.existsSync(testFile)) throw new Error(`${testFile} is missing`);
 
     runProductionBuild();
 
@@ -93,35 +135,22 @@ const run = async () => {
     const chapterSummary = chapters.map(({ title }) => title).join(' → ');
     console.log(`Production preview: ${baseUrl}`);
     console.log(`Read-only published scope: SoWB, ${chapters.length} unsecured manifest chapters (${chapterSummary})`);
-    console.log('No network requests are mocked; the fresh unauthenticated browser context observes and fails on non-read HTTP requests.');
+    if (webkit) console.log('Playwright WebKit compatibility only, not iOS Safari. Taps plus modeled scroll and touch input.');
+    console.log('Fresh unauthenticated context; real local chapters; non-read HTTP requests are blocked and fail the test.');
 
-    const nodeArgs = [
-      '--test',
-      '--test-timeout=600000',
-      '--test-concurrency=1',
-      ...testNamePattern,
-      testFile,
-    ];
-    testProcess = spawn(process.execPath, nodeArgs, {
-      cwd: root,
-      stdio: 'inherit',
-      env: { ...process.env, MOBILE_READER_E2E_BASE_URL: baseUrl },
-    });
-
-    const code = await new Promise((resolve, reject) => {
-      testProcess.once('error', reject);
-      testProcess.once('exit', (exitCode, signal) => {
-        if (signal) reject(new Error(`the focused Node test process exited from ${signal}`));
-        else resolve(exitCode ?? 1);
-      });
-    });
-    process.exitCode = code;
+    for (let index = 1; index <= repeat; index++) {
+      process.send({ type: 'start', index });
+      console.log(`Reader iteration ${index}/${repeat}`);
+      const code = await runIteration(testFile, pattern, baseUrl);
+      process.send({ type: 'result', index, ok: code === 0 });
+      if (code) {
+        process.exitCode = code;
+        break;
+      }
+    }
   } catch (error) {
     fail(error instanceof Error ? error.message : String(error));
   } finally {
-    if (testProcess && testProcess.exitCode === null && testProcess.signalCode === null) {
-      testProcess.kill();
-    }
     if (previewServer) {
       previewServer.httpServer.closeAllConnections?.();
       await new Promise((resolve) => previewServer.httpServer.close(resolve));
@@ -129,4 +158,12 @@ const run = async () => {
   }
 };
 
-void run();
+if (process.argv[2] === '--reader-worker' && process.send) {
+  process.once('message', options => run(options).catch(error => fail(error.message)));
+} else {
+  try {
+    supervise(__filename, parseOptions(process.argv.slice(2)));
+  } catch (error) {
+    fail(error.message);
+  }
+}

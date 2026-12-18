@@ -12,6 +12,7 @@ import { DEFAULT_BOOK, getReaderRoute, parseReaderRoute } from './context/Librar
 import { LibraryProvider } from './context/LibraryProvider';
 import { PatreonProvider } from './context/PatreonProvider';
 import { setReaderScroll } from './storage/appStorage';
+import { capturePassage } from './readerPassage';
 import { useReaderEdgeReveal } from './hooks/useReaderEdgeReveal';
 import { useReaderHeaderMotion } from './hooks/useReaderHeaderMotion';
 
@@ -200,19 +201,24 @@ export function InnerApp() {
   }, [location.pathname]);
 
   const saveReaderScrollNow = useCallback(
-    (scroller: HTMLDivElement | null = scrollerRef.current) => {
-      if (!activeReaderRoute || !scroller) {
-        return;
-      }
+    (scroller: HTMLDivElement | null = scrollerRef.current, leaving = false) => {
+      if (!activeReaderRoute || !scroller || scroller.hasAttribute('data-reader-arrival')) return;
+      const frame = scroller.querySelector<HTMLIFrameElement>('iframe[title="Embedded Content"]');
+      const identity = encodeURIComponent(`${activeReaderRoute.book}:${activeReaderRoute.chapter}`);
+      if (!frame || frame.contentDocument?.documentElement?.dataset.readerDocument !== identity) return;
 
       const payload = {
         chapter: activeReaderRoute.chapter,
+        passage: capturePassage(scroller, frame),
         scrollTop: scroller.scrollTop,
         scrollHeight: scroller.scrollHeight,
         clientHeight: scroller.clientHeight,
         updatedAt: Date.now(),
       };
       setReaderScroll(activeReaderRoute.book, payload);
+      // The router may already have pushed Home. Don't attach the outgoing
+      // reader's payload to the destination history entry.
+      if (leaving) return;
       window.history.replaceState(
         { ...window.history.state, readerScroll: payload },
         document.title,
@@ -286,9 +292,11 @@ export function InnerApp() {
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.removeEventListener('pagehide', flushReaderScroll);
       window.removeEventListener('beforeunload', flushReaderScroll);
-      flushReaderScroll();
+      // DataViewer captures the outgoing document before it is removed. At
+      // passive cleanup this same scroller can already contain Home instead.
       if (scrollSaveTimeoutRef.current !== undefined) {
         window.clearTimeout(scrollSaveTimeoutRef.current);
+        scrollSaveTimeoutRef.current = undefined;
       }
     };
   }, [saveReaderScrollNow]);
@@ -354,8 +362,8 @@ export function InnerApp() {
             <Route path={ROUTE_PATHS.home} element={<Homepage />} />
             <Route path={ROUTE_PATHS.gallery} element={<GalleryPage onTagOptionsChange={setGalleryTagOptions} />} />
             <Route path={ROUTE_PATHS.settings} element={<ConfigurationView />} />
-            <Route path={ROUTE_PATHS.readerBookChapter} element={<DataViewer scrollerRef={scrollerRef} />} />
-            <Route path={ROUTE_PATHS.readerBook} element={<DataViewer scrollerRef={scrollerRef} />} />
+            <Route path={ROUTE_PATHS.readerBookChapter} element={<DataViewer scrollerRef={scrollerRef} onNextChapter={headerMotion.preserveHiddenOnNext} saveScroll={saveReaderScrollNow} />} />
+            <Route path={ROUTE_PATHS.readerBook} element={<DataViewer scrollerRef={scrollerRef} onNextChapter={headerMotion.preserveHiddenOnNext} saveScroll={saveReaderScrollNow} />} />
             <Route path="/reader" element={<Navigate to={getReaderRoute(DEFAULT_BOOK)} replace />} />
             <Route path={ROUTE_PATHS.readerEnd} element={<EndOfBookMessage />} />
             <Route path="*" element={<Navigate to={ROUTE_PATHS.home} replace />} />

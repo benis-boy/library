@@ -22,7 +22,7 @@ export const Homepage = () => {
     <div className="p-5 font-sans flex flex-col min-h-full w-full">
       <div className="flex justify-between items-center mb-5">
         <h1 className="text-3xl mb-0 sm:mb-5 font-bold">BenisBoy's Library</h1>
-        <IconButton onClick={() => navigate('/settings')}>
+        <IconButton aria-label="Settings" onClick={() => navigate('/settings')}>
           <SettingsIcon sx={{ color: isDarkMode ? '#fff' : 'inherit' }} />
         </IconButton>
         {!isLargeScreen && (

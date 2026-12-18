@@ -200,6 +200,18 @@ export const useReaderHeaderMotion = ({
     publish(0, false);
   }, [clearSettleTimer, finishSettling, publish, resetUpwardRun, scrollerRef]);
 
+  const preserveHiddenOnNext = useCallback(() => {
+    // A scroll can queue a reveal that React hasn't painted when Next is
+    // activated. Preserve the endpoint the reader actually saw at the click,
+    // without suppressing genuine upward travel or hiding visible controls.
+    const header = headerRef.current;
+    if (!header || header.getBoundingClientRect().bottom > 0 || !header.inert ||
+        header.contains(document.activeElement)) return;
+    clearSettleTimer();
+    resetUpwardRun();
+    publish(1, false);
+  }, [clearSettleTimer, headerRef, publish, resetUpwardRun]);
+
   const reconcileProgrammaticScroll = useCallback((scrollTop: number, maxScrollTop?: number) => {
     const scroller = scrollerRef.current;
     // An immediate owned/layout write supersedes every earlier queued target.
@@ -339,7 +351,7 @@ export const useReaderHeaderMotion = ({
     };
 
     const handleWheel = (event: WheelEvent) => {
-      if (isArrival()) return;
+      if (isArrival() || event.defaultPrevented || event.ctrlKey) return;
       if (Math.max(0, scroller.scrollTop) !== 0 || event.deltaY === 0) {
         return;
       }
@@ -666,11 +678,15 @@ export const useReaderHeaderMotion = ({
       const frameMove = (event: TouchEvent) => observeTouchMove(event, frameOffset());
       const frameEnd = (event: TouchEvent) => endTouch(event.touches.length > 0);
       const frameCancel = () => endTouch(true);
+      // At the top there is no scroll delta, and wheel events over prose
+      // do not bubble across the document boundary to the outer scroller.
+      frameDocument.addEventListener('wheel', handleWheel, { passive: true });
       frameDocument.addEventListener('touchstart', frameStart, { capture: true, passive: true });
       frameDocument.addEventListener('touchmove', frameMove, { capture: true, passive: false });
       frameDocument.addEventListener('touchend', frameEnd, { capture: true, passive: true });
       frameDocument.addEventListener('touchcancel', frameCancel, { capture: true, passive: true });
       removeFrameListeners = () => {
+        frameDocument.removeEventListener('wheel', handleWheel);
         frameDocument.removeEventListener('touchstart', frameStart, true);
         frameDocument.removeEventListener('touchmove', frameMove, true);
         frameDocument.removeEventListener('touchend', frameEnd, true);
@@ -721,5 +737,5 @@ export const useReaderHeaderMotion = ({
     publish,
   ]);
 
-  return { ...motion, finishSettling, reconcileProgrammaticScroll, reset };
+  return { ...motion, finishSettling, preserveHiddenOnNext, reconcileProgrammaticScroll, reset };
 };

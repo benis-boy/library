@@ -5,6 +5,7 @@ import { getAppDialogSlotProps } from '../components/general/app-dialog';
 import { ConfigurationContext } from '../context/ConfigurationContext';
 import { PatreonContext } from '../context/PatreonContext';
 import { Thread as ThreadView } from './comments';
+import { commentLoadCache, type LoadedComments } from './comment-load-cache';
 import { fetchCommentReactions, fetchThreadsForLocation, fetchThreadsForPage, sendThreadMutation } from './comments-api';
 import {
   Comment,
@@ -71,14 +72,8 @@ const createComment = (text: string, userName: string | null, imageUrl: string |
   replyIds: [],
 });
 
-type LoadedComments = {
-  threads: Thread[];
-  reactionsByCommentId: Record<CommentId, CommentReactions>;
-};
-
 type FlushPendingReactions = (options?: { keepalive?: boolean }) => void;
 
-const commentLoadCache = new Map<string, { cachedAt: number; promise: Promise<LoadedComments> }>();
 const COMMENT_LOAD_CACHE_MS = 1000;
 const REACTION_MUTATION_DEBOUNCE_MS = 5000;
 const COMMENT_LIMIT_WARNING_THRESHOLD = 0.9;

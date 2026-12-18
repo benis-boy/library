@@ -1,6 +1,7 @@
 import { useContext, useLayoutEffect, useState } from 'react';
 import { HashRouter } from 'react-router-dom';
 import { InnerApp } from '../App';
+import { commentLoadCache } from '../comments/comment-load-cache';
 import type { SourceType } from '../constants';
 import { ConfigurationProvider } from '../context/ConfigurationProvider';
 import { LibraryProvider } from '../context/LibraryProvider';
@@ -283,6 +284,9 @@ export const FullAppHarness = ({
     }
     const restoreBookFixtureFetch = installBookFixtureFetchMock(window.fetch.bind(window));
     const restoreSecureChapterFetch = installSecureChapterFetchMock(window.fetch.bind(window));
+    // Different mock datasets reuse the same chapter and signed-in reader.
+    // Never reuse another story's cached thread promise for that identity.
+    if (commentsApiMockState) commentLoadCache.clear();
     const restoreCommentsApiFetch = commentsApiMockState
       ? installCommentsApiMock(window.fetch.bind(window), commentsApiMockState)
       : undefined;
@@ -306,6 +310,7 @@ export const FullAppHarness = ({
     return () => {
       setIsReady(false);
       restoreCommentsApiFetch?.();
+      if (commentsApiMockState) commentLoadCache.clear();
       restoreSecureChapterFetch();
       restoreBookFixtureFetch();
       resetAppStorage();

@@ -138,7 +138,10 @@ test('captured runner abort settles promptly and reports abort separately from t
     assert.equal(result.aborted, true);
     assert.equal(result.timedOut, false);
     assert.ok(result.durationMs < 1000);
-  } finally { rmSync(f.directory, { recursive: true, force: true }); }
+  } finally {
+    // Windows can briefly retain the aborted child's working-directory handle.
+    rmSync(f.directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  }
 });
 
 test('captured runner returns promptly when descendant retains inherited file descriptors', async () => {

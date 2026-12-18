@@ -197,6 +197,7 @@ const WebsiteHeader = ({
           </button>
           <button
             id="home-button"
+            aria-label="Home"
             onClick={() => navigate('/')}
             className={`${navigationButtonClassName} p-2`}
           >

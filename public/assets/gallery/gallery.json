@@ -291,6 +291,18 @@
         "nsfw",
         "s:pokemon"
       ]
+    },
+    {
+      "id": "2f75adcd",
+      "thumbSrc": "assets/gallery/thumb/2f75adcd.webp",
+      "fullSrc": "assets/gallery/full/2f75adcd.webp",
+      "entryAddedAt": "2026-12-18T14:11:19Z",
+      "tags": [
+        "a:benisboy14",
+        "c:salazzle",
+        "s:pokemon",
+        "wallpaper"
+      ]
     }
   ],
   "dashboardTileImageIds": [
@@ -300,9 +312,11 @@
   ],
   "tagTranslations": {
     "a:benisboy14": "BenisBoy14",
+    "a:deathzera": "Deathzera",
     "a:skeleion": "Skeleion",
     "a:unknown": "Unknown",
     "c:cynthia": "Cynthia",
+    "c:leavanny": "Leavanny",
     "c:lopunny": "Lopunny",
     "c:lucario": "Lucario",
     "c:salazzle": "Salazzle",

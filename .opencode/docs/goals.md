@@ -97,3 +97,21 @@ Entering unobstructed reading requires no manual navigator dismissal.
 ### Specification
 
 [Mobile reader header and navigator specification](../../docs/mobile-header-spec.md) defines the detailed behavior and selected motion policy.
+
+## G2 — Keep your place across interruptions
+
+**Approved outcome — partial**
+
+**Given** a reader partway through a chapter, **when** they interrupt reading and return, **then** they can continue without hunting for their place or reloading the app.
+
+### G2.1 — Return to the same passage
+
+**Approved outcome — partial**
+
+**Given** a readable chapter, **when** the reader dismisses navigation, rotates the viewport, or goes Home and continues with or without changing reading settings, **then** the same chapter and passage remain in view, settings apply, and reading can continue. Deliberate chapter changes and comment jumps retain their own destinations.
+
+### G2.2 — Recover from detours and failed loads
+
+**Approved outcome — partial**
+
+**Given** a reader opening a notification, comment or attachment, or waiting for a chapter, **when** they dismiss the overlay, retry a failed load or select another chapter, **then** the intended destination remains usable, stale results do not take over and the reader can scroll again without a reload.

@@ -85,7 +85,7 @@ const waitForTop = async (page) => {
   assert.ok((await scroller(page).evaluate((element) => element.scrollTop)) <= 1, 'the destination chapter must remain at its actual top after restoration settles');
 };
 
-const createReader = async (t, chapter = firstChapter) => {
+const createReader = async (t, chapter = firstChapter, { desktop = false, beforeRead } = {}) => {
   let browser;
   try {
     browser = await chromium.launch({ headless: true });
@@ -94,19 +94,22 @@ const createReader = async (t, chapter = firstChapter) => {
   }
 
   const context = await browser.newContext({
-    viewport: { width: 390, height: 844 },
+    viewport: desktop ? { width: 1280, height: 800 } : { width: 390, height: 844 },
     deviceScaleFactor: 1,
-    isMobile: true,
-    hasTouch: true,
+    isMobile: !desktop,
+    hasTouch: !desktop,
+    serviceWorkers: 'block',
   });
   const page = await context.newPage();
   const cdp = await context.newCDPSession(page);
-  await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
+  if (!desktop) await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
 
   const nonReadRequests = [];
   const observedContentResponses = [];
   let observedManifest = false;
-  page.on('request', (request) => {
+  // Fail before sending a write, not just after a hosted side effect.
+  await context.route('**/*', async (route) => {
+    const request = route.request();
     const method = request.method().toUpperCase();
     if (!['GET', 'HEAD', 'OPTIONS'].includes(method)) {
       let pathname = '<unparseable URL>';
@@ -116,7 +119,12 @@ const createReader = async (t, chapter = firstChapter) => {
         // Keep only a safe URL path in failure diagnostics; never retain query strings or bodies.
       }
       nonReadRequests.push({ method, pathname });
+      return route.abort();
     }
+    const url = new URL(request.url());
+    if (url.origin !== new URL(baseUrl).origin) return route.abort();
+    if (beforeRead && await beforeRead(url) === 'interrupt') return route.abort('failed');
+    return route.continue();
   });
   page.on('response', (response) => {
     const request = response.request();
@@ -141,7 +149,7 @@ const createReader = async (t, chapter = firstChapter) => {
 
   await page.goto(`${baseUrl}${routeFor(chapter)}`, { waitUntil: 'domcontentloaded' });
   const fingerprint = await waitForChapter(page, chapter);
-  await waitForControlState(page, true, false);
+  await waitForControlState(page, true, desktop);
   assert.ok(observedManifest, 'the production reader must fetch its required real chapter metadata manifest');
   assert.ok(await scroller(page).evaluate((element) => element.scrollHeight > element.clientHeight), 'reader content must be scrollable');
 
@@ -424,6 +432,151 @@ const visitChapterFromNavigator = async (page, chapter, previousFingerprint) => 
   return fingerprint;
 };
 
+// Compare the actual passage, not a scroll percentage. Keep chapter text in
+// the browser and return only the paragraph index and viewport geometry.
+const passage = (page, index) => page.evaluate((index) => {
+  const frame = document.querySelector('iframe[title="Embedded Content"]');
+  const frameTop = frame.getBoundingClientRect().top;
+  const paragraphs = Array.from(frame.contentDocument.querySelectorAll('p[data-paragraph-index]'));
+  const center = innerHeight / 2;
+  const target = index === undefined ? paragraphs.find(p => p.getBoundingClientRect().bottom + frameTop >= center) : paragraphs[index];
+  const rect = target.getBoundingClientRect();
+  const bar = document.querySelector('[data-reader-control="header"]').getBoundingClientRect();
+  return { index: paragraphs.indexOf(target), top: rect.top + frameTop, bottom: rect.bottom + frameTop,
+    visibleTop: Math.max(0, bar.bottom), height: innerHeight, size: parseFloat(getComputedStyle(target).fontSize) };
+}, index);
+
+const expectPassage = async (page, original) => {
+  const actual = await passage(page, original.index);
+  assert.ok(actual.bottom > actual.visibleTop && actual.top < actual.height,
+    `Lost paragraph across interruption: ${JSON.stringify({ original, actual })}`);
+  assert.equal(new URL(page.url()).hash, routeFor(firstChapter));
+  return actual;
+};
+
+async function readAtDepth(page, cdp) {
+  for (let i = 0; i < 4; i++) await scrollContent(cdp, page, 'down', 380);
+  await scrollContent(cdp, page, 'up', 200);
+  await waitForControlState(page, true, false);
+  await page.waitForTimeout(400);
+  assert.ok(await scroller(page).evaluate(el => el.scrollTop > el.clientHeight));
+  return passage(page);
+}
+
+for (const settings of [false, true]) {
+  test(`G2.1 — Home then Continue retains the passage ${settings ? 'after a font change' : 'without changing settings'}`, async t => {
+    const { page, cdp, fingerprint } = await createReader(t);
+    const original = await readAtDepth(page, cdp);
+    const home = page.getByRole('button', { name: 'Home', exact: true });
+    await home.tap();
+    await page.getByText("BenisBoy's Library", { exact: true }).waitFor();
+    if (settings) {
+      await page.getByRole('button', { name: 'Settings', exact: true }).tap();
+      await page.getByRole('slider', { name: 'Font Size' }).press('End');
+      await home.tap();
+    }
+    await page.getByRole('button', { name: 'Continue where you left off', exact: true }).tap();
+    assert.equal(await waitForChapter(page, firstChapter), fingerprint);
+    await page.waitForTimeout(500);
+    const restored = await expectPassage(page, original);
+    assert.equal(restored.size, settings ? 24 : original.size);
+    await scrollContent(cdp, page, 'down', 240);
+    await expectHeaderHiddenPaint(page);
+  });
+}
+
+test('G2.1 — dismiss the navigator and rotate both ways without losing prose', async t => {
+  const { page, cdp } = await createReader(t);
+  const original = await readAtDepth(page, cdp);
+  await openChapterNavigator(page);
+  await page.touchscreen.tap(360, 400);
+  await waitForControlState(page, true, false);
+  await expectPassage(page, original);
+  for (const viewport of [{ width: 844, height: 390 }, { width: 390, height: 844 }]) {
+    await page.setViewportSize(viewport);
+    await page.waitForTimeout(500);
+    await expectPassage(page, original);
+    await waitForControlState(page, true, false);
+  }
+  await scrollContent(cdp, page, 'down', 260);
+  await expectHeaderHiddenPaint(page);
+});
+
+const secondChapterRequest = url => decodeURIComponent(url.pathname).endsWith(chapters[1].chapter.replace(/\\/g, '/'));
+
+test('G2.2 — retry an interrupted chapter and resume reading the destination', async t => {
+  let attempts = 0;
+  const { page, cdp, fingerprint } = await createReader(t, firstChapter, {
+    beforeRead: url => secondChapterRequest(url) && ++attempts === 1 ? 'interrupt' : undefined,
+  });
+  const statuses = [];
+  page.on('response', response => {
+    if (secondChapterRequest(new URL(response.url()))) statuses.push(response.status());
+  });
+  await scrollContent(cdp, page, 'down', 250);
+  await clickReachableNextChapter(page);
+  const retry = page.getByRole('alert').getByRole('button', { name: 'Retry loading chapter' });
+  await retry.waitFor();
+  assert.equal(attempts, 1);
+  await retry.evaluate(button => {
+    window.retryEvents = [];
+    for (const type of ['touchstart', 'touchend', 'touchcancel', 'click']) {
+      document.addEventListener(type, e => window.retryEvents.push([type, button.contains(e.target), e.target.tagName]),
+        { capture: true, once: true });
+    }
+  });
+  try {
+    await retry.tap();
+    await waitForChapter(page, chapters[1], fingerprint);
+    assert.equal(attempts, 2);
+    assert.deepEqual(statuses, [200]);
+  } catch (error) {
+    const state = await page.evaluate(() => ({
+      events: window.retryEvents, hash: location.hash, loading: document.querySelector('[data-reader-load-state]')?.dataset.readerLoadState,
+      identity: document.querySelector('iframe[title="Embedded Content"]')?.contentDocument?.documentElement?.dataset.readerDocument,
+      top: document.querySelector('.app-scroll-container')?.scrollTop,
+    }));
+    t.diagnostic(JSON.stringify({ attempts, statuses, state }));
+    throw error;
+  }
+  await waitForTop(page);
+  await expectHeaderHiddenPaint(page);
+  await scrollContent(cdp, page, 'down', 250);
+  await waitForControlState(page, false, false);
+});
+
+test('G2.2 — a late chapter response cannot replace a newer navigator choice', async t => {
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  const { page, cdp, fingerprint } = await createReader(t, firstChapter, {
+    beforeRead: url => secondChapterRequest(url) ? gate : undefined,
+  });
+  const pending = page.waitForRequest(request => secondChapterRequest(new URL(request.url())));
+  try {
+    const nav = await openChapterNavigator(page);
+    await nav.getByRole('link', { name: chapters[1].title }).tap();
+    await pending;
+    await page.locator('[data-reader-load-state="loading"]').waitFor();
+    await waitForControlState(page, true, false);
+    assert.equal(await visitChapterFromNavigator(page, firstChapter), fingerprint);
+    const stale = page.waitForResponse(response => secondChapterRequest(new URL(response.url())));
+    release();
+    assert.equal(await (await stale).finished(), null);
+    assert.equal(await waitForChapter(page, firstChapter), fingerprint, 'late response replaced the selected chapter');
+    // The drawer reports closed when its exit begins. Require the chapter to
+    // actually receive input after the transition, not just a closed flag.
+    await page.waitForFunction(() => {
+      const frame = document.querySelector('iframe[title="Embedded Content"]');
+      return frame && document.elementFromPoint(innerWidth / 2, innerHeight / 2) === frame;
+    }, undefined, { timeout: 3000 });
+    await scrollContent(cdp, page, 'down', 260);
+    assert.equal(await waitForChapter(page, firstChapter), fingerprint);
+    await expectHeaderHiddenPaint(page);
+  } finally {
+    release();
+  }
+});
+
 const clickReachableNextChapter = async (page) => {
   const button = page.getByRole('button', { name: 'Next Chapter', exact: true });
   await button.scrollIntoViewIfNeeded();
@@ -480,6 +633,70 @@ const readBookmarkSummary = async (page, storageKey) => page.evaluate((key) => {
     return null;
   }
 }, storageKey);
+
+test('G1.1.1 — fresh reader controls accept touch and Home leaves the chapter', async (t) => {
+  const { page } = await createReader(t);
+  // Check actionability without opening Patreon or initiating real OAuth.
+  for (const name of ['Toggle chapter navigator', 'Patreon', 'Login with Patreon']) {
+    await page.getByRole('button', { name, exact: true }).tap({ trial: true });
+  }
+  await page.getByRole('button', { name: 'Home', exact: true }).tap();
+  await page.waitForFunction(() => location.hash === '#/' && !document.querySelector('iframe[title="Embedded Content"]'));
+});
+
+test('G1.1.2 — downward touch tracks while held and settles visible after a short drag', async (t) => {
+  const { page, cdp } = await createReader(t);
+  const start = await findVisibleParagraphPoint(page, 'down', 40);
+  await dispatchTouch(cdp, page, 'touchStart', start.x, start.y);
+  await dispatchTouch(cdp, page, 'touchMove', start.x, start.y - 40);
+  await page.waitForFunction(() => document.querySelector('[data-reader-control="header"]').getBoundingClientRect().top < -1);
+  const partial = await readHeaderPaint(page);
+  assert.ok(partial.bottom > partial.height / 2, 'short native drag should leave most of the header painted');
+  await waitForControlState(page, false, false);
+  await page.waitForTimeout(250);
+  assert.deepEqual(await readHeaderPaint(page), partial, 'inactivity must not settle a held touch');
+  await dispatchTouch(cdp, page, 'touchEnd', start.x, start.y - 40);
+  await waitForControlState(page, true, false);
+  assert.ok(Math.abs((await readHeaderPaint(page)).top) <= 1);
+});
+
+test('G1.1.4 — desktop wheel over chapter prose recovers at the clamped top', async (t) => {
+  const { page } = await createReader(t, firstChapter, { desktop: true });
+  const start = await findVisibleParagraphPoint(page, 'down', 100);
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.wheel(0, 90);
+  await waitForControlState(page, false, true);
+  await expectHeaderHiddenPaint(page);
+  const top = await scroller(page).evaluate((element) => element.scrollTop);
+  assert.ok(top > 0 && top < 60, `expected a short return to top, got ${top}`);
+  await page.mouse.wheel(0, -top);
+  await waitForTop(page);
+  await assertHiddenTopHasNoHeaderGap(page);
+  const prose = await findVisibleParagraphPoint(page, 'up', 0);
+  await page.mouse.move(prose.x, prose.y);
+  await page.mouse.wheel(0, -60);
+  await page.waitForTimeout(250);
+  await assertHiddenTopHasNoHeaderGap(page);
+  await page.mouse.wheel(0, -120);
+  await waitForControlState(page, true, true);
+  assert.ok(Math.abs((await readHeaderPaint(page)).top) <= 1);
+});
+
+test('G1.1.5 — qualified upward touch recovers at two distinct prose depths', async (t) => {
+  const { page, cdp } = await createReader(t);
+  let previous = 0;
+  for (const distance of [320, 440]) {
+    const depth = await scrollContent(cdp, page, 'down', distance);
+    assert.ok(depth > previous + 100 && depth > 180, 'each recovery must start deeper than the last and clear of the clamp');
+    await expectHeaderHiddenPaint(page);
+    await waitForControlState(page, false, false);
+    const recovered = await scrollContent(cdp, page, 'up', 180);
+    assert.ok(recovered > 0, 'recovery must not require reaching the top');
+    await waitForControlState(page, true, false);
+    assert.ok(Math.abs((await readHeaderPaint(page)).top) <= 1);
+    previous = depth;
+  }
+});
 
 test('G1.1 — first prose scroll naturally hides both controls; ordinary scrolling and text interaction keep them hidden', async (t) => {
   const { page, cdp } = await createReader(t);

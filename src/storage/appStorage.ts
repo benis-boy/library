@@ -18,8 +18,16 @@ export type StoredPatreonLogin = {
   targetHash: string;
 };
 
+export type ReaderPassage = {
+  index: number;
+  fraction: number;
+  width: number;
+  font: string;
+};
+
 export type StoredReaderScroll = {
   chapter: string;
+  passage?: ReaderPassage;
   scrollTop: number;
   scrollHeight: number;
   clientHeight: number;
@@ -311,8 +319,13 @@ export const getReaderScroll = (book: SourceType): StoredReaderScroll | null => 
     return null;
   }
 
+  const passage = parsed.passage;
   return {
     chapter,
+    passage: passage && Number.isSafeInteger(passage.index) && passage.index >= 0 &&
+      Number.isFinite(passage.fraction) && passage.fraction >= 0 && passage.fraction <= 1 &&
+      Number.isFinite(passage.width) && passage.width > 0 && typeof passage.font === 'string'
+      ? passage : undefined,
     scrollTop: Math.max(0, parsed.scrollTop),
     scrollHeight: Math.max(0, parsed.scrollHeight),
     clientHeight: Math.max(0, parsed.clientHeight),
@@ -328,6 +341,7 @@ export const setReaderScroll = (book: SourceType, payload: StoredReaderScroll) =
 
   writeJson(getReaderScrollStorageKey(book), {
     chapter,
+    passage: payload.passage,
     scrollTop: Math.max(0, payload.scrollTop),
     scrollHeight: Math.max(0, payload.scrollHeight),
     clientHeight: Math.max(0, payload.clientHeight),

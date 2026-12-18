@@ -7,6 +7,7 @@ import { toThreadLocationKey } from './comments/dataModel';
 import { createParagraphLocation, type Paragraph } from './comments/paragraph-comments/paragraph-locator';
 import type { SourceType } from './constants';
 import { FullAppHarness } from './storybook/FullAppHarness';
+import { READER_HEADER_SCROLL_IDLE_MS } from './hooks/useReaderHeaderMotion';
 import type { MockCommentsApiState } from './storybook/commentsApiMock';
 import { getStorybookFixtureChapter, storybookBookFixtures } from './storybook/bookFixtures';
 
@@ -30,8 +31,11 @@ type StoryChapter = {
 
 const TEST_SIGNED_USER = 'storybook-signed-user';
 const BASE_TIMESTAMP = Date.UTC(2026, 6, 25, 12, 0, 0);
-const MAIN_IMAGE_URL = 'https://example.com/storybook-main-comment.png';
-const PARENT_IMAGE_URL = 'https://example.com/storybook-parent-comment.png';
+const fixtureImage = (color: string) => `data:image/svg+xml,${encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="160" height="90"><rect width="100%" height="100%" fill="${color}"/></svg>`
+)}`;
+const MAIN_IMAGE_URL = fixtureImage('teal');
+const PARENT_IMAGE_URL = fixtureImage('purple');
 
 const chapterManifests: Record<'PSSJ' | 'SoWB', ChapterManifest> = {
   PSSJ: { bookId: 'PSSJ', chapters: storybookBookFixtures.PSSJ },
@@ -301,19 +305,40 @@ const getCommentCard = async (commentId: CommentId, root: ParentNode = document)
   return waitFor(() => {
     const card = root.querySelector(`[data-comment-id="${CSS.escape(commentId)}"]`);
     if (!(card instanceof HTMLElement)) {
-      throw new Error(`Comment card not found: ${commentId}`);
+      throw new Error(`Comment card not found in ${root === document ? 'destination' : 'notification'}: ${commentId}`);
     }
 
     return card;
   }, { timeout: 5000 });
 };
 
+const getReaderScroller = () => {
+  const scroller = document.querySelector<HTMLElement>('.app-scroll-container');
+  if (!scroller) throw new Error('Reader scroller was not rendered.');
+  return scroller;
+};
+
+const waitForReaderIdle = async (scroller: HTMLElement) => {
+  // A highlight is committed before its next-frame smooth scroll. Recovering
+  // the header mid-jump races the remaining downward travel and inert state.
+  let previousTop = scroller.scrollTop;
+  let stableSince = performance.now();
+  await waitFor(() => {
+    if (previousTop !== scroller.scrollTop || scroller.hasAttribute('data-reader-arrival') ||
+        scroller.hasAttribute('data-reader-restore-until')) {
+      previousTop = scroller.scrollTop;
+      stableSince = performance.now();
+    }
+    expect(performance.now() - stableSince).toBeGreaterThan(READER_HEADER_SCROLL_IDLE_MS);
+  }, { timeout: 5000 });
+};
+
 const openNotifications = async (canvas: ReturnType<typeof within>, userEvent: StoryContextUserEvent) => {
+  const scroller = getReaderScroller();
+  await waitForReaderIdle(scroller);
   const header = document.querySelector<HTMLElement>('[data-reader-control="header"]');
   if (!header) throw new Error('Reader header was not rendered before opening notifications.');
   if (header.dataset.readerControlOpen !== 'true') {
-    const scroller = document.querySelector<HTMLElement>('.app-scroll-container');
-    if (!scroller) throw new Error('Reader scroller was not rendered before recovering the notification control.');
     const startingTop = scroller.scrollTop;
     const qualifyingDistance = 60 + header.getBoundingClientRect().height;
     if (startingTop > 0) {
@@ -334,12 +359,14 @@ const openNotifications = async (canvas: ReturnType<typeof within>, userEvent: S
     expect(header.getAttribute('aria-hidden')).toBe('false');
     expect(header.dataset.readerSettling).toBe('false');
   }, { timeout: 5000 });
+  const passageTop = scroller.scrollTop;
   await userEvent.click(await canvas.findByRole('button', { name: 'Open reply notifications' }));
   const bodyScope = within(document.body);
   await waitFor(async () => {
     await expect(await bodyScope.findByText('Comment Notifications')).toBeVisible();
     await expect(await bodyScope.findByLabelText('Notifications list')).toBeVisible();
   });
+  return passageTop;
 };
 
 type StoryContextUserEvent = Parameters<NonNullable<Story['play']>>[0]['userEvent'];
@@ -393,8 +420,8 @@ const scrollNotificationsToEnd = async (userEvent: StoryContextUserEvent) => {
   throw new Error('Notifications still had more pages after repeated scrolling.');
 };
 
-const clickCommentAttachmentAndExpectLightbox = async (commentId: CommentId, userEvent: StoryContextUserEvent) => {
-  const card = await getCommentCard(commentId);
+const clickCommentAttachmentAndExpectLightbox = async (card: HTMLElement, commentId: CommentId, userEvent: StoryContextUserEvent) => {
+  // The same comment may already be rendered behind the modal in the reader.
   const image = within(card).getByAltText(`Attachment for comment ${commentId}`);
   await userEvent.click(image);
   await waitFor(() => {
@@ -405,12 +432,50 @@ const clickCommentAttachmentAndExpectLightbox = async (commentId: CommentId, use
 
     expect(lightbox).toBeVisible();
   });
-  await userEvent.click(within(document.body).getByRole('button', { name: 'Close image viewer' }));
+  const viewer = await within(document.body).findByRole('dialog', { name: `Attachment for comment ${commentId}` });
+  await userEvent.click(await within(viewer).findByRole('button', { name: 'Close image viewer' }));
   await waitFor(() => expect(document.querySelector(`[role="dialog"][aria-label="Attachment for comment ${CSS.escape(commentId)}"]`)).toBeNull());
 };
 
 const waitForReaderHash = async (hash: string) => {
   await waitFor(() => expect(window.location.hash.split('?')[0]).toBe(hash));
+};
+
+const getReaderPassage = async () => waitFor(() => {
+  const scroller = getReaderScroller();
+  const frame = scroller.querySelector<HTMLIFrameElement>('iframe[title="Embedded Content"]');
+  const paragraph = frame?.contentDocument?.querySelector('p[data-paragraph-index="5"]');
+  if (!frame || !paragraph || frame.clientHeight <= scroller.clientHeight) {
+    throw new Error('Waiting for the scrollable chapter passage.');
+  }
+  return { scroller, frame, paragraph };
+}, { timeout: 10000 });
+
+const expectReaderResumed = async ({ scroller, frame, paragraph }: Awaited<ReturnType<typeof getReaderPassage>>, passageTop?: number) => {
+  await waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
+  await waitForReaderIdle(scroller);
+  await waitForReaderHash(getReaderHash(pssjFirstChapter));
+  expect(paragraph.isConnected && frame.contentDocument === paragraph.ownerDocument).toBe(true);
+  expect(frame.closest('[inert], [aria-hidden="true"]')).toBeNull();
+  // Programmatic displacement alone would also work behind a backdrop or with overflow:hidden.
+  expect(getComputedStyle(scroller).overflowY).toMatch(/^(auto|scroll)$/);
+  const bounds = scroller.getBoundingClientRect();
+  expect(document.elementFromPoint(bounds.left + bounds.width / 2, bounds.top + bounds.height / 2)).toBe(frame);
+  const top = scroller.scrollTop;
+  if (passageTop !== undefined) {
+    expect(Math.abs(top - passageTop)).toBeLessThanOrEqual(1);
+  } else {
+    const targetTop = frame.getBoundingClientRect().top + paragraph.getBoundingClientRect().top;
+    expect(targetTop).toBeGreaterThanOrEqual(bounds.top);
+    expect(targetTop).toBeLessThan(bounds.bottom);
+  }
+  const proseTop = frame.getBoundingClientRect().top;
+  scroller.scrollBy({ top: 120, behavior: 'instant' });
+  await waitForReaderIdle(scroller);
+  // The header spacer shrinks during reading, compensating scrollTop. Check
+  // what actually moved on screen, not the compensated offset alone.
+  expect(scroller.scrollTop).toBeGreaterThan(top);
+  expect(proseTop - frame.getBoundingClientRect().top).toBeCloseTo(120, 0);
 };
 
 const meta = {
@@ -506,6 +571,13 @@ export const ParagraphGoToThreadOpensParagraphModal: Story = {
       await expectParagraphModalOpen();
       await expectCommentHighlighted('paragraph-reply');
     });
+
+    await step('Close paragraph comments and continue scrolling from the targeted paragraph', async () => {
+      const passage = await getReaderPassage();
+      const dialog = within(document.body).getByRole('dialog', { name: 'Paragraph comments' });
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+      await expectReaderResumed(passage);
+    });
   },
 };
 
@@ -552,11 +624,16 @@ export const NotificationImagesAndLightbox: Story = {
     commentsApiMockState: createImageState(),
   },
   play: async ({ canvas, step, userEvent }) => {
+    const passage = await getReaderPassage();
+    let passageTop = 0;
     await step('Main comment image is immediately visible and opens the lightbox', async () => {
-      await openNotifications(canvas, userEvent);
+      await waitForReaderIdle(passage.scroller);
+      passage.scroller.scrollTo({ top: 600, behavior: 'instant' });
+      passageTop = await openNotifications(canvas, userEvent);
+      expect(passageTop).toBeGreaterThan(0);
       const mainCard = await getCommentCard('image-main-reply', await getNotificationArticle('main-image-notification'));
       await expect(within(mainCard).getByAltText('Attachment for comment image-main-reply')).toBeVisible();
-      await clickCommentAttachmentAndExpectLightbox('image-main-reply', userEvent);
+      await clickCommentAttachmentAndExpectLightbox(mainCard, 'image-main-reply', userEvent);
     });
 
     await step('Parent comment image is hidden until expanding parent and then opens the lightbox', async () => {
@@ -565,7 +642,14 @@ export const NotificationImagesAndLightbox: Story = {
       await userEvent.click(within(parentArticle).getByText('Parent image preview target.'));
       const parentCard = await getCommentCard('image-parent-root', parentArticle);
       await expect(within(parentCard).getByAltText('Attachment for comment image-parent-root')).toBeVisible();
-      await clickCommentAttachmentAndExpectLightbox('image-parent-root', userEvent);
+      await clickCommentAttachmentAndExpectLightbox(parentCard, 'image-parent-root', userEvent);
+    });
+
+    await step('Close the inbox and continue scrolling from the original passage', async () => {
+      const inbox = await within(document.body).findByRole('dialog');
+      await expect(within(inbox).getByLabelText('Notifications list')).toBeVisible();
+      await userEvent.click(within(inbox).getByRole('button', { name: 'Close' }));
+      await expectReaderResumed(passage, passageTop);
     });
   },
 };

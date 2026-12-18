@@ -95,7 +95,7 @@ export const ConfigurationView = () => {
                 min={10}
                 max={24}
               />
-              <Typography variant="caption">Font Size</Typography>
+              <Typography id="font-size-slider" variant="caption">Font Size</Typography>
             </Box>
             {isDarkMode ? (
               <Box
@@ -120,7 +120,7 @@ export const ConfigurationView = () => {
                   valueLabelDisplay="auto"
                   getAriaValueText={(value) => `#${value.toString(16).repeat(3)}`} // Generates hex codes dynamically
                 />
-                <Typography variant="caption">Dark Mode Font Color Intensity</Typography>
+                <Typography id="white-tone-slider" variant="caption">Dark Mode Font Color Intensity</Typography>
               </Box>
             ) : (
               <></>

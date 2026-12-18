@@ -194,7 +194,9 @@ const injectStyles = (
   { isDarkMode, selectedFont, fontSize }: { isDarkMode: boolean; selectedFont: string; fontSize: number }
 ) => {
   const iframeDocument = iframeRef.current?.contentDocument;
-  if (!iframeDocument) {
+  // During a book switch the new document can exist before its head.
+  // The iframe's load handler reapplies the current settings when ready.
+  if (!iframeDocument?.head) {
     return;
   }
 

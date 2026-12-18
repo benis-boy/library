@@ -13,6 +13,7 @@ import AccessRestrictedMessage from './notLoggedIn';
 import PatreonMessage from './notASupporter';
 import { ImageLightbox } from './gallery/ImageLightbox';
 import { getReaderScroll } from '../storage/appStorage';
+import { capturePassage, reflowTop } from '../readerPassage';
 import {
   getNextChapterForBook,
   getReaderRoute,
@@ -24,7 +25,11 @@ import {
   parseReaderRoute,
 } from '../context/LibraryContext';
 
-export const DataViewer = ({ scrollerRef }: { scrollerRef: React.RefObject<HTMLDivElement | null> }) => {
+export const DataViewer = ({ scrollerRef, onNextChapter, saveScroll }: {
+  scrollerRef: React.RefObject<HTMLDivElement | null>;
+  onNextChapter: () => void;
+  saveScroll: (scroller: HTMLDivElement, leaving: boolean) => void;
+}) => {
   const navigate = useNavigate();
   const location = useLocation();
   const params = useParams<{ bookId?: string; chapter?: string }>();
@@ -79,6 +84,13 @@ export const DataViewer = ({ scrollerRef }: { scrollerRef: React.RefObject<HTMLD
   type ActiveCommentTarget = NonNullable<typeof parsedCommentTarget> & { requestId: number };
   const [activeCommentTarget, setActiveCommentTarget] = useState<ActiveCommentTarget | null>(null);
   const routeInfo = useMemo(() => parseReaderRoute(params.bookId, params.chapter), [params.bookId, params.chapter]);
+
+  useLayoutEffect(() => {
+    const scroller = scrollerRef.current;
+    return () => {
+      if (scroller) saveScroll(scroller, true);
+    };
+  }, [saveScroll, scrollerRef]);
 
   useLayoutEffect(() => {
     const scroller = scrollerRef.current;
@@ -241,35 +253,53 @@ export const DataViewer = ({ scrollerRef }: { scrollerRef: React.RefObject<HTMLD
   ]);
 
   useEffect(() => {
+    const iframe = iframeRef.current;
+    const scroller = scrollerRef.current;
+    if (!iframe || !scroller) return;
+    let width = iframe.clientWidth;
+    let passage: ReturnType<typeof capturePassage>;
+    let timer: number | undefined;
     const adjustHeight = () => {
-      if (iframeRef.current) {
-        const iframe = iframeRef.current;
-        const doc = iframe?.contentDocument || iframe?.contentWindow?.document;
-        if (doc) {
-          const h = doc.body.getBoundingClientRect().height + 'px';
-          iframe.style.height = h;
-          doc.body.parentElement!.style.height = h;
+      const doc = iframe.contentDocument;
+      if (!doc?.body) return;
+      const height = `${doc.body.getBoundingClientRect().height}px`;
+      iframe.style.height = height;
+      doc.documentElement.style.height = height;
+    };
+    const remember = () => {
+      if (iframe.clientWidth === width && !scroller.hasAttribute('data-reader-arrival')) {
+        passage = capturePassage(scroller, iframe);
+      }
+    };
+    const onLoad = () => {
+      adjustHeight();
+      window.clearTimeout(timer);
+      timer = window.setTimeout(adjustHeight, 300);
+    };
+    const observer = new ResizeObserver(() => {
+      if (!iframe.clientWidth || iframe.clientWidth === width) return;
+      width = iframe.clientWidth;
+      adjustHeight();
+      if (passage && !scroller.hasAttribute('data-reader-arrival')) {
+        const top = reflowTop(scroller, iframe, passage);
+        if (top !== undefined) {
+          scroller.scrollTop = top;
+          scroller.dataset.readerHeaderAdjustTo = String(scroller.scrollTop);
         }
       }
-    };
-
-    const iframe = iframeRef.current;
-
-    function _adjust() {
-      adjustHeight();
-      setTimeout(() => {
-        adjustHeight();
-      }, 300);
-    }
-    if (iframe) {
-      iframe.addEventListener('load', _adjust);
-    }
+      remember();
+    });
+    observer.observe(iframe);
+    scroller.addEventListener('scroll', remember, { passive: true });
+    iframe.addEventListener('load', onLoad);
+    if (iframe.contentDocument?.readyState === 'complete') onLoad();
     return () => {
-      if (iframe) {
-        iframe.removeEventListener('load', _adjust);
-      }
+      window.clearTimeout(timer);
+      observer.disconnect();
+      scroller.removeEventListener('scroll', remember);
+      iframe.removeEventListener('load', onLoad);
     };
-  }, [content, iframeRef]);
+  }, [content, scrollerRef, isLoading]);
 
   useEffect(() => {
     const scroller = scrollerRef.current;
@@ -321,7 +351,9 @@ export const DataViewer = ({ scrollerRef }: { scrollerRef: React.RefObject<HTMLD
       if (!nextArrival && storedScroll?.chapter === routeInfo.chapter) {
         const savedMaxScrollTop = Math.max(1, storedScroll.scrollHeight - storedScroll.clientHeight);
         const heightDelta = Math.abs(currentScroller.scrollHeight - storedScroll.scrollHeight);
-        top = heightDelta > 8 ? (storedScroll.scrollTop / savedMaxScrollTop) * maxScrollTop : storedScroll.scrollTop;
+        const anchored = storedScroll.passage && iframeRef.current
+          ? reflowTop(currentScroller, iframeRef.current, storedScroll.passage) : undefined;
+        top = anchored ?? (heightDelta > 8 ? (storedScroll.scrollTop / savedMaxScrollTop) * maxScrollTop : storedScroll.scrollTop);
       }
 
       const clampedTop = Math.min(Math.max(0, top), maxScrollTop);
@@ -889,6 +921,7 @@ export const DataViewer = ({ scrollerRef }: { scrollerRef: React.RefObject<HTMLD
                   return;
                 }
 
+                onNextChapter();
                 const nextChapter = await getNextChapterForBook(book, currentChapter);
                 if (!nextChapter) {
                   if (scrollerRef.current) scrollerRef.current.dataset.readerArrival = '/reader/end';
