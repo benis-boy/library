@@ -14,6 +14,7 @@ import { PatreonProvider } from './context/PatreonProvider';
 import { setReaderScroll } from './storage/appStorage';
 import { capturePassage } from './readerPassage';
 import { useNavigatorSwipe } from './hooks/useNavigatorSwipe';
+import { navigatorExperiment } from './navigatorExperiment';
 import { useReaderHeaderMotion } from './hooks/useReaderHeaderMotion';
 
 const Homepage = lazy(() => import('./components/homepage').then((module) => ({ default: module.Homepage })));
@@ -240,9 +241,19 @@ export function InnerApp() {
     [activeReaderRoute, saveReaderScrollNow]
   );
 
+  const experimentActive = isReaderRoute && location.pathname !== ROUTE_PATHS.readerEnd && navigatorExperiment.edge;
+  useLayoutEffect(() => {
+    if (!experimentActive || !navigatorExperiment.overscroll) return;
+    const style = document.createElement('style');
+    style.textContent = 'html, body, body #root { overscroll-behavior-x: none; }';
+    document.head.appendChild(style);
+    return () => style.remove();
+  }, [experimentActive]);
+
   useNavigatorSwipe({
     rootRef: isNavigatorVisible ? drawerRef : appRootRef,
-    enabled: hasTouch && !isGalleryRoute && (isNavigatorVisible || (isReaderRoute && !isHeaderVisible)),
+    enabled: hasTouch && !isGalleryRoute && (isNavigatorVisible || isReaderRoute),
+    allowLeftEdge: experimentActive && !isNavigatorVisible,
     open: isNavigatorVisible,
     setOpen: setIsNavigatorVisible,
   });
@@ -343,6 +354,8 @@ export function InnerApp() {
           // Keep a clamped reading gesture with its actual scroll owner instead
           // of chaining it into page pull-to-refresh/browser overscroll.
           overscrollBehaviorY: isMotionReaderRoute ? 'none' : undefined,
+          overscrollBehaviorX: experimentActive && navigatorExperiment.overscroll ? 'none' : undefined,
+          touchAction: experimentActive && navigatorExperiment.selective ? 'pan-y pinch-zoom' : undefined,
         }}
         className={`app-scroll-container flex flex-col overflow-auto ${isMotionReaderRoute ? 'max-h-[100vh] min-h-[100vh]' : `${isHeaderVisible ? HEADER_VISIBLE_SCROLLER_CLASSES : 'max-h-[100vh] min-h-[100vh]'}`}`}
         onScroll={handleScroll}

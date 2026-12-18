@@ -2,6 +2,7 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { webkit, devices } = require('playwright');
+const { modes, checkPolicy } = require('./navigator-experiment.cjs');
 const { chapters } = require('../public/navigation-data/SoWB_chapters.json');
 
 const base = new URL(process.env.MOBILE_READER_E2E_BASE_URL);
@@ -63,15 +64,16 @@ async function move(page, delta) {
 async function contact(page, type, x, y) {
   return page.frameLocator(frame).locator('p').first().evaluate((p, { type, x, y }) => {
     const event = new Event(type, { bubbles: true, cancelable: true });
-    Object.defineProperty(event, 'touches', { value: type === 'touchend' ? [] :
-      [{ identifier: 1, clientX: x, clientY: y - window.frameElement.getBoundingClientRect().top }] });
+    const rect = window.frameElement.getBoundingClientRect();
+    const points = [{ identifier: 1, clientX: x - rect.left, clientY: y - rect.top }];
+    Object.defineProperty(event, 'touches', { value: type === 'touchend' || type === 'touchcancel' ? [] : points });
+    Object.defineProperty(event, 'changedTouches', { value: points });
     p.dispatchEvent(event);
     return event.defaultPrevented;
   }, { type, x, y });
 }
 
-for (const [profile, directTap] of [['iPhone SE', true], ['iPhone SE', false], ['iPhone 13', false], ['iPhone 13 landscape', false]]) {
-  test(`WebKit ${profile}: reader tracking, boundary, navigator and Next Chapter (${directTap ? 'direct tap' : 'scroll first'})`, async t => {
+async function openReader(t, profile, gesture) {
     const browser = await webkit.launch();
     t.after(() => browser.close());
     const context = await browser.newContext({ ...devices[profile], serviceWorkers: 'block' });
@@ -87,8 +89,34 @@ for (const [profile, directTap] of [['iPhone SE', true], ['iPhone SE', false], [
     const page = await context.newPage();
     page.setDefaultTimeout(10000);
     page.on('pageerror', error => errors.push(error.message));
-    await page.goto(`${base.href}${route(chapters[0])}`, { waitUntil: 'domcontentloaded' });
+    const url = new URL(base);
+    if (gesture) url.searchParams.set('navigatorGesture', gesture);
+    await page.goto(`${url.href}${route(chapters[0])}`, { waitUntil: 'domcontentloaded' });
     await ready(page, chapters[0]);
+    return { page, errors };
+}
+
+for (const gesture of modes) {
+  test(`Navigator experiment — WebKit ${gesture}: CSS and modeled edge input`, async t => {
+    const { page, errors } = await openReader(t, 'iPhone 13', gesture);
+    await checkPolicy(page, gesture);
+    for (const end of ['touchcancel', 'touchend']) {
+      assert.equal(await contact(page, 'touchstart', 4, 300), false);
+      await contact(page, 'touchmove', 150, 300);
+      await contact(page, end, 150, 300);
+      if (end === 'touchcancel') await endpoint(page, true);
+    }
+    await page.locator(`${menu}[data-reader-control-open="true"]`).waitFor();
+    await page.getByRole('button', { name: 'Close chapter navigator' }).tap();
+    await page.locator(menu).waitFor({ state: 'hidden' });
+    await endpoint(page, true);
+    assert.deepEqual(errors, []);
+  });
+}
+
+for (const [profile, directTap] of [['iPhone SE', true], ['iPhone SE', false], ['iPhone 13', false], ['iPhone 13 landscape', false]]) {
+  test(`WebKit ${profile}: reader tracking, boundary, navigator and Next Chapter (${directTap ? 'direct tap' : 'scroll first'})`, async t => {
+    const { page, errors } = await openReader(t, profile);
     const initial = await endpoint(page, true);
     assert.ok(Math.abs(initial.prose - initial.height) <= 1);
     const toggle = page.getByRole('button', { name: 'Toggle chapter navigator' });

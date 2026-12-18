@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');
 const { chromium } = require('playwright');
+const { modes, checkPolicy } = require('./navigator-experiment.cjs');
 
 const baseUrl = process.env.MOBILE_READER_E2E_BASE_URL;
 if (!baseUrl) throw new Error('Run this file through scripts/run-mobile-reader-e2e.cjs to provide a production preview URL.');
@@ -85,7 +86,7 @@ const waitForTop = async (page) => {
   assert.ok((await scroller(page).evaluate((element) => element.scrollTop)) <= 1, 'the destination chapter must remain at its actual top after restoration settles');
 };
 
-const createReader = async (t, chapter = firstChapter, { desktop = false, beforeRead } = {}) => {
+const createReader = async (t, chapter = firstChapter, { desktop = false, beforeRead, gesture } = {}) => {
   let browser;
   try {
     browser = await chromium.launch({ headless: true });
@@ -147,7 +148,9 @@ const createReader = async (t, chapter = firstChapter, { desktop = false, before
     assert.deepEqual(nonReadRequests, [], 'browser proof must not issue comments, reactions, auth, subscription, or other write requests');
   });
 
-  await page.goto(`${baseUrl}${routeFor(chapter)}`, { waitUntil: 'domcontentloaded' });
+  const url = new URL(baseUrl);
+  if (gesture) url.searchParams.set('navigatorGesture', gesture);
+  await page.goto(`${url.href}${routeFor(chapter)}`, { waitUntil: 'domcontentloaded' });
   const fingerprint = await waitForChapter(page, chapter);
   await waitForControlState(page, true, desktop);
   assert.ok(observedManifest, 'the production reader must fetch its required real chapter metadata manifest');
@@ -524,6 +527,36 @@ test('G2.1 — dismiss the navigator and rotate both ways without losing prose',
   await expectHeaderHiddenPaint(page);
 });
 
+for (const gesture of modes) {
+  test(`Navigator experiment — Chromium ${gesture}: edge intent, scrolling and history`, async t => {
+    const { page, cdp, fingerprint } = await createReader(t, firstChapter, { gesture });
+    const second = await visitChapterFromNavigator(page, chapters[1], fingerprint);
+    const policy = await checkPolicy(page, gesture);
+    assert.ok(policy.supportsX, 'Chromium must support horizontal overscroll policy');
+    const edge = { x: 4, y: 390 };
+    const right = { x: 375, y: 390 };
+    await touchDrag(cdp, page, edge, right, { cancel: true });
+    await waitForControlState(page, true, false);
+    await touchDrag(cdp, page, edge, { x: 4, y: 170 });
+    await waitForControlState(page, false, false);
+    await assertScrollDirection(page, 0, 'down');
+    await touchDrag(cdp, page, edge, right);
+    await waitForControlState(page, false, true);
+    assert.equal(new URL(page.url()).hash, routeFor(chapters[1]));
+    await page.getByRole('button', { name: 'Close chapter navigator' }).tap();
+    await waitForControlState(page, false, false);
+    // Explicit history controls, not evidence of native gesture suppression.
+    await page.goBack();
+    assert.equal(await waitForChapter(page, firstChapter, second), fingerprint);
+    await page.goForward();
+    assert.equal(await waitForChapter(page, chapters[1], fingerprint), second);
+    await checkPolicy(page, gesture);
+    await page.evaluate(() => { location.hash = '#/'; });
+    await page.getByText("BenisBoy's Library", { exact: true }).waitFor();
+    assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).overscrollBehaviorX), 'auto');
+  });
+}
+
 test('G3 — native picker bypasses unavailable navigator HTML', async t => {
   let interrupted = false;
   const { page, fingerprint } = await createReader(t, firstChapter, { beforeRead: url => {
@@ -540,6 +573,52 @@ test('G3 — native picker bypasses unavailable navigator HTML', async t => {
   await waitForControlState(page, true, false);
 });
 
+test('G3 — fresh long list opens on the current link before the first drawer paint', async t => {
+  const { page, cdp } = await createReader(t, lastChapter);
+  // Only the navigation list is synthetic. Reload the real chapter directly,
+  // with enough earlier entries that the current one starts far below the fold.
+  await page.route('**/navigation-data/SoWB_navigation.html*', route => {
+    const earlier = Array.from({ length: 80 }, (_, i) => `<li><a href="#">Earlier chapter ${i + 1}</a></li>`).join('');
+    return route.fulfill({ contentType: 'text/html', body: `<ul>${earlier}<li><a href="#" onclick="loadContent('${lastChapter.chapterId}'); return false;">${lastChapter.title}</a></li></ul>` });
+  });
+  await page.reload();
+  await waitForChapter(page, lastChapter);
+  await waitForControlState(page, true, false);
+  const nav = page.frameLocator('iframe[title="External HTML"]');
+  await nav.locator('a').nth(80).waitFor({ state: 'attached' });
+  await control(page, 'navigator').evaluate(drawer => {
+    const observer = new MutationObserver(() => {
+      if (drawer.dataset.readerControlOpen !== 'true') return;
+      observer.disconnect();
+      requestAnimationFrame(() => {
+        const frame = drawer.querySelector('iframe');
+        const link = frame.contentDocument.querySelector('a.highlight');
+        const rect = link?.getBoundingClientRect();
+        window.__firstDrawerPaint = {
+          title: link?.textContent,
+          visible: !!rect && rect.height > 0 && rect.top >= 0 && rect.bottom <= frame.clientHeight + 1,
+          root: getComputedStyle(drawer).backgroundColor,
+          backdrop: getComputedStyle(drawer.querySelector('.MuiBackdrop-root')).backgroundColor,
+        };
+      });
+    });
+    observer.observe(drawer, { attributes: true, attributeFilter: ['data-reader-control-open'] });
+  });
+  await touchDrag(cdp, page, { x: 195, y: 320 }, { x: 325, y: 320 });
+  await waitForControlState(page, true, true);
+  await page.waitForFunction(() => !!window.__firstDrawerPaint);
+  assert.deepEqual(await page.evaluate(() => window.__firstDrawerPaint), {
+    title: lastChapter.title, visible: true, root: 'rgba(0, 0, 0, 0)', backdrop: 'rgba(0, 0, 0, 0)',
+  });
+  await nav.locator('body').evaluate(body => body.ownerDocument.defaultView.scrollTo(0, 0));
+  await touchDrag(cdp, page, { x: 180, y: 320 }, { x: 80, y: 320 });
+  await waitForControlState(page, true, false);
+  await control(page, 'navigator').waitFor({ state: 'hidden' });
+  await page.getByRole('button', { name: 'Toggle chapter navigator' }).tap();
+  await waitForControlState(page, true, true);
+  assert.ok(await nav.locator('a.highlight').evaluate(a => a.getBoundingClientRect().bottom <= a.ownerDocument.defaultView.innerHeight + 1));
+});
+
 test('G3 — inset swipe and isolated drawer dismissal preserve the passage', async t => {
   const { page, cdp } = await createReader(t);
   await scrollContent(cdp, page, 'down', 350);
@@ -551,7 +630,7 @@ test('G3 — inset swipe and isolated drawer dismissal preserve the passage', as
   await swipe(90, 230, true);
   await waitForControlState(page, false, false);
   for (const dismiss of ['list', 'backdrop', 'tap', 'close']) {
-    await swipe(90, 230);
+    await swipe(195, 330);
     await waitForControlState(page, false, true);
     const close = page.getByRole('button', { name: 'Close chapter navigator' });
     await close.tap({ trial: true });

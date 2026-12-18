@@ -1,5 +1,5 @@
 import { Drawer, useMediaQuery, useTheme } from '@mui/material';
-import { Fragment, useCallback, useContext, useEffect, useRef } from 'react';
+import { Fragment, useCallback, useContext, useEffect, useLayoutEffect, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { getBookNavigationHtmlPath } from '../cacheVersioning';
 import { SourceType } from '../constants';
@@ -75,7 +75,12 @@ export const Navigator = ({
       const chapter = normalizeChapterReference(getParamsInsideLoadContentOuterHtml(link)?.chapter);
       if (normalizedSelectedChapter && chapter === normalizedSelectedChapter) {
         link.classList.add('highlight');
-        link.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        // Move only the list, not the outer page or the reader behind it.
+        const view = iframeDocument.defaultView;
+        if (view) {
+          const rect = link.getBoundingClientRect();
+          view.scrollTo({ top: view.scrollY + rect.top + (rect.height - view.innerHeight) / 2, behavior: 'instant' });
+        }
       }
     }
   }, [selectedChapter]);
@@ -129,20 +134,11 @@ export const Navigator = ({
     return () => window.removeEventListener('message', handleMessage);
   }, [hasTouch, loadError, location.pathname, navigate, selectedBookOrDefault, setOpen, setSelectedChapter]);
 
-  useEffect(() => {
-    applyFrameSettings();
-    const delayedHighlightId = window.setTimeout(applyFrameSettings, 250);
-    const touchHighlightId = hasTouch ? window.setTimeout(highlightSelectedChapter, 100) : undefined;
-
-    return () => {
-      if (delayedHighlightId !== undefined) {
-        window.clearTimeout(delayedHighlightId);
-      }
-      if (touchHighlightId !== undefined) {
-        window.clearTimeout(touchHighlightId);
-      }
-    };
-  }, [applyFrameSettings, hasTouch, highlightSelectedChapter]);
+  // The kept-mounted iframe may have been hidden or manually scrolled. Position
+  // it before the first opening paint; onLoad covers a still-loading document.
+  useLayoutEffect(() => {
+    if (open || !hasTouch) applyFrameSettings();
+  }, [applyFrameSettings, hasTouch, open]);
 
   if (!lContext) return <Fragment />;
   return (
@@ -151,7 +147,6 @@ export const Navigator = ({
       data-reader-control="navigator"
       data-reader-control-open={open ? 'true' : 'false'}
       sx={{
-        backgroundColor: isDarkMode ? '#09122C' : 'white',
         color: isDarkMode ? 'white' : 'black',
         width: 240,
         flexShrink: 0,
@@ -170,7 +165,7 @@ export const Navigator = ({
       variant={hasTouch || !isLargeScreen ? 'temporary' : 'persistent'}
       anchor="left"
       ModalProps={{ keepMounted: true }}
-      slotProps={{ backdrop: { sx: { touchAction: 'none' } } }}
+      slotProps={{ backdrop: { invisible: hasTouch, sx: { touchAction: 'none' } } }}
       open={open}
       onClose={() => setOpen(false)}
     >
