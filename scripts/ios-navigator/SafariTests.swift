@@ -71,10 +71,14 @@ final class SafariTests: XCTestCase {
         openOrange()
         drag("partial-back", right: true, partial: true)
         require(orange, "orange after cancelled Back")
+        // Separate the two edge drags by a clearly recorded stationary page.
+        Thread.sleep(forTimeInterval: 3)
         drag("back", right: true)
         require(blue, "blue after Back")
+        Thread.sleep(forTimeInterval: 2)
         drag("forward", right: false)
         require(orange, "orange after Forward")
+        Thread.sleep(forTimeInterval: 2)
         finish()
         print("PROBE: completed Control")
     }

@@ -40,7 +40,13 @@ class Preview(SimpleHTTPRequestHandler):
                  '/done': ('#00ff00', '/A', 'End of capture')}
         if path in pages:
             color, target, label = pages[path]
+            # Simctl's variable-rate recorder can miss an entire static page
+            # between two transitions. Keep a tiny heartbeat outside the sampled
+            # band on the fixtures only. It never touches the reader or input.
             body = (f'<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">'
+                    '<style>@keyframes pulse{to{opacity:0}}body:after{content:"";position:fixed;'
+                    'top:5px;right:5px;width:12px;height:12px;pointer-events:none;background:black;'
+                    'animation:pulse 1s steps(5) infinite alternate}</style>'
                     f'<body style="background:{color};padding:18vh 10px;font:28px sans-serif">'
                     f'<a style="color:black" href="{target}">{label}</a></body>').encode()
             self.send_response(200)

@@ -105,4 +105,6 @@ if [[ $mode == Reader ]]; then
 fi
 phase=video-validation
 PYTHONPATH="$RUNNER_TEMP/decoder" python3 "$here/check_video.py" "$out/safari.mp4" "$mode" 2>&1 | tee -a "$log"
-grep 'PROBE:' "$log" | while IFS= read -r line; do echo "::notice title=$mode::${line#*PROBE: }"; done
+# Keep the verified timeline in one annotation (GitHub limits per-step notices).
+summary=$(grep 'PROBE:' "$log" | sed 's/^.*PROBE: //' | paste -sd ';' -)
+echo "::notice title=$mode::${summary//%/%25}"
