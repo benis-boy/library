@@ -196,10 +196,17 @@ def main():
         caps = {'platformName': 'iOS', 'browserName': 'Safari', 'appium:automationName': 'XCUITest',
                 'appium:udid': udid, 'appium:deviceName': 'iPhone 16', 'appium:newCommandTimeout': 90,
                 'appium:isHeadless': True, 'appium:simulatorStartupTimeout': 300_000,
-                'appium:wdaLaunchTimeout': 120_000,
+                'appium:wdaLaunchTimeout': 120_000, 'appium:wdaStartupRetries': 1,
+                'appium:showXcodeLog': True,
                 'appium:safariInitialUrl': f'http://127.0.0.1:{http.server_port}/A'}
         # Session creation includes cold boot and building/starting WebDriverAgent.
-        session = '/session/' + request('/session', {'capabilities': {'alwaysMatch': caps}}, timeout=510)['sessionId']
+        try:
+            session = '/session/' + request('/session', {'capabilities': {'alwaysMatch': caps}}, timeout=600)['sessionId']
+        except Exception as error:
+            log = Path(os.environ['RUNNER_TEMP']) / 'appium.log'
+            tail = log.read_text(errors='replace')[-1300:]
+            print('::error title=Session startup::' + ' '.join(tail.split()).replace('%', '%25'), flush=True)
+            raise RuntimeError(f'Safari session creation failed: {error}') from error
         print('::notice title=Safari::Session established', flush=True)
         try:
             movie = evidence / 'safari.mp4'

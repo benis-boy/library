@@ -6,11 +6,8 @@ export ROOT="$PWD"
 cd "$RUNNER_TEMP"
 
 # Use a fresh phone, not a pre-existing simulator with browsing history.
-export DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer
-runtime=$(xcrun simctl list runtimes -j | python3 -c '
-import json, sys
-ios = [r for r in json.load(sys.stdin)["runtimes"] if r["identifier"].startswith("com.apple.CoreSimulator.SimRuntime.iOS-26-") and r["isAvailable"]]
-print(max(ios, key=lambda r: tuple(map(int, r["version"].split("."))))["identifier"])')
+export DEVELOPER_DIR=/Applications/Xcode_16.4.app/Contents/Developer
+runtime=com.apple.CoreSimulator.SimRuntime.iOS-18-5
 export UDID
 UDID=$(xcrun simctl create NavigatorProbe com.apple.CoreSimulator.SimDeviceType.iPhone-16 "$runtime")
 cleanup() {
