@@ -68,12 +68,13 @@ def wait_for_appium(server, startup_log):
     raise RuntimeError(f'Appium startup failed (exit={server.poll()}, status={last}): {tail}')
 
 
-# Check iframe contents as well as the route, to avoid recording during chapter replacement.
+# Selenium's script atom treats objects with a numeric `length` as arrays.
+# Send a JSON string so the state survives that conversion even on the empty control pages.
 STATE = '''
 const doc = document.querySelector('iframe[title="Embedded Content"]')?.contentDocument;
 const drawer = document.querySelector('[data-reader-control="navigator"]');
 const scroller = document.querySelector('.app-scroll-container');
-return {
+return JSON.stringify({
   page: location.hash || location.pathname,
   chapter: doc?.documentElement.dataset.readerDocument || '',
   length: doc?.body?.innerText.trim().length || 0,
@@ -81,7 +82,7 @@ return {
   top: scroller?.scrollTop ?? null,
   drawer: drawer?.dataset.readerControlOpen === 'true',
   overscroll: getComputedStyle(document.documentElement).overscrollBehaviorX || 'unsupported'
-};'''
+});'''
 
 
 def gesture(width, height, direction, inset=False, reverse=False):
@@ -102,6 +103,9 @@ def observe(session, evidence, udid):
     def js(script):
         return request(session + '/execute/sync', {'script': script, 'args': []})
 
+    def read_state():
+        return json.loads(js(STATE))
+
     start = monotonic()
     def log(label, **fields):
         line = json.dumps(dict(seconds=round(monotonic() - start, 2), label=label, **fields))
@@ -111,7 +115,7 @@ def observe(session, evidence, udid):
 
     def ready(page, drawer=None, previous_length=None):
         for _ in range(40):
-            state = js(STATE)
+            state = read_state()
             if state['page'] == page and (drawer is None or (
                     state['drawer'] == drawer and state['chapter'] and state['length'] > 30
                     and state['length'] != previous_length and not state['restoring'])):
@@ -121,7 +125,7 @@ def observe(session, evidence, udid):
         raise RuntimeError(f'Expected {page}, drawer={drawer}; observed {state}')
 
     def swipe(label, direction, **options):
-        before = js(STATE)
+        before = read_state()
         context = request(session + '/context')
         if not context.startswith('WEBVIEW'):
             raise RuntimeError(f'Expected Safari web context, got {context}')
@@ -135,7 +139,7 @@ def observe(session, evidence, udid):
             subprocess.run(['xcrun', 'simctl', 'io', udid, 'screenshot', str(evidence / (label + '.png'))], check=True, timeout=15)
         finally:
             request(session + '/context', {'name': context})
-        after = js(STATE)
+        after = read_state()
         log(label, after=after)
         print(f"::notice title={label}::{before['page']} drawer={before['drawer']} -> {after['page']} drawer={after['drawer']}", flush=True)
         return after
@@ -160,13 +164,13 @@ def observe(session, evidence, udid):
     js('''document.querySelector('iframe[title="External HTML"]').contentDocument.querySelectorAll('a')[1].click()''')
     ready(second, False, initial['length'])
     swipe('04-reader-inset-open', 'right', inset=True)
-    if js(STATE)['drawer']:
+    if read_state()['drawer']:
         swipe('05-reader-inset-close', 'left', inset=True)
-    if js(STATE)['drawer']:
+    if read_state()['drawer']:
         js(close)
     ready(second, False)
     swipe('06-reader-preview-back', 'right', reverse=True)
-    if js(STATE)['drawer']:
+    if read_state()['drawer']:
         js(close)
     ready(second, False)
     result = swipe('07-reader-back', 'right')
@@ -180,11 +184,11 @@ def observe(session, evidence, udid):
     js(toggle)
     ready(first, True)
     swipe('08-reader-preview-forward', 'left', reverse=True)
-    if not js(STATE)['drawer']:
+    if not read_state()['drawer']:
         js(toggle)
     ready(first, True)
     swipe('09-reader-forward', 'left')
-    log('Capture complete; visual review required', final=js(STATE))
+    log('Capture complete; visual review required', final=read_state())
 
 
 def main():
