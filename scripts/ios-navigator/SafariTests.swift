@@ -146,6 +146,19 @@ final class SafariTests: XCTestCase {
         require(toggle, "first chapter reader")
         awaitChapter("1-closed")
         drag("reader-closed-partial-forward", right: false, partial: true)
+        // Safari can commit even a short Forward. Observe the settled chapter
+        // before restoring Forward history for the open-drawer trials.
+        Thread.sleep(forTimeInterval: 2)
+        let afterForward = try? String(contentsOf: state, encoding: .utf8)
+        if afterForward == "2-closed" {
+            print("PROBE: closed Forward committed; explicit Back button for setup")
+            let back = safari.buttons["Back"].firstMatch
+            require(back, "browser Back after Forward")
+            back.tap()
+        } else {
+            XCTAssertEqual(afterForward, "1-closed", "Unknown closed Forward result")
+            print("PROBE: closed Forward remained on chapter one")
+        }
         awaitChapter("1-closed")
         toggle.tap()
         require(close, "navigator before Forward")
