@@ -1,5 +1,5 @@
 import { Dialog } from '@mui/material';
-import { Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { getGalleryManifestPath } from '../cacheVersioning';
 import { CommentSection } from '../comments/comment-section';
@@ -33,6 +33,7 @@ export const DataViewer = ({ scrollerRef }: { scrollerRef: React.RefObject<HTMLD
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const chapterCommentsSentinelRef = useRef<HTMLDivElement | null>(null);
   const lastRestoredReaderKeyRef = useRef<string | null>(null);
+  const lastNextArrivalKeyRef = useRef<string | null>(null);
   const [galleryMap, setGalleryMap] = useState<Record<string, { fullSrc: string }>>({});
   const [lightboxImageId, setLightboxImageId] = useState<string | null>(null);
   const [paragraphCommentLocation, setParagraphCommentLocation] = useState<ThreadLocationId | null>(null);
@@ -78,6 +79,18 @@ export const DataViewer = ({ scrollerRef }: { scrollerRef: React.RefObject<HTMLD
   type ActiveCommentTarget = NonNullable<typeof parsedCommentTarget> & { requestId: number };
   const [activeCommentTarget, setActiveCommentTarget] = useState<ActiveCommentTarget | null>(null);
   const routeInfo = useMemo(() => parseReaderRoute(params.bookId, params.chapter), [params.bookId, params.chapter]);
+
+  useLayoutEffect(() => {
+    const scroller = scrollerRef.current;
+    if (!scroller) return;
+    // Loading can shrink the old document before the restoration effect runs.
+    // Claim this lifecycle in the commit, not after the browser clamps it.
+    scroller.dataset.readerArrival = location.pathname;
+    if (loadError || parsedCommentTarget) {
+      scroller.dataset.readerHeaderAdjustTo = String(Math.max(0, scroller.scrollTop));
+      delete scroller.dataset.readerArrival;
+    }
+  }, [location.pathname, isLoading, content, accessDeniedReason, loadError, parsedCommentTarget, scrollerRef]);
 
   const createActiveCommentTarget = useCallback(
     (target: NonNullable<typeof parsedCommentTarget>): ActiveCommentTarget => ({
@@ -260,16 +273,21 @@ export const DataViewer = ({ scrollerRef }: { scrollerRef: React.RefObject<HTMLD
 
   useEffect(() => {
     const scroller = scrollerRef.current;
-    if (!routeInfo || !scroller || (!content && !accessDeniedReason) || parsedCommentTarget) {
+    if (!routeInfo || !scroller || isLoading || selectedBook !== routeInfo.book ||
+      normalizeChapterReference(selectedChapter) !== routeInfo.chapter ||
+      (!content && !accessDeniedReason) || parsedCommentTarget) {
       return;
     }
 
     const readerKey = `${routeInfo.book}:${routeInfo.chapter}:${content ? 'content' : accessDeniedReason}:${selectedFont}:${fontSize}:${isDarkMode}`;
     if (lastRestoredReaderKeyRef.current === readerKey) {
+      delete scroller.dataset.readerArrival;
       return;
     }
 
     const storedScroll = getReaderScroll(routeInfo.book);
+    const nextArrival = (location.state as { readerChapterArrival?: string } | null)?.readerChapterArrival === location.pathname &&
+      lastNextArrivalKeyRef.current !== location.key;
 
     let cancelled = false;
     let frameId: number | undefined;
@@ -288,14 +306,19 @@ export const DataViewer = ({ scrollerRef }: { scrollerRef: React.RefObject<HTMLD
       }
 
       const iframeHeight = iframeRef.current?.getBoundingClientRect().height ?? 0;
-      if (!accessDeniedReason && iframeHeight <= 0) {
+      const iframeDocument = iframeRef.current?.contentDocument;
+      const documentRoot = iframeDocument?.documentElement;
+      const expectedDocument = encodeURIComponent(`${routeInfo.book}:${routeInfo.chapter}`);
+      if (!accessDeniedReason && (iframeHeight <= 0 || !iframeDocument || !documentRoot ||
+        documentRoot.dataset.readerDocument !== expectedDocument ||
+        !iframeDocument.querySelector('style[data-reader-settings]'))) {
         return;
       }
 
       const maxScrollTop = Math.max(0, currentScroller.scrollHeight - currentScroller.clientHeight);
 
       let top = 0;
-      if (storedScroll?.chapter === routeInfo.chapter) {
+      if (!nextArrival && storedScroll?.chapter === routeInfo.chapter) {
         const savedMaxScrollTop = Math.max(1, storedScroll.scrollHeight - storedScroll.clientHeight);
         const heightDelta = Math.abs(currentScroller.scrollHeight - storedScroll.scrollHeight);
         top = heightDelta > 8 ? (storedScroll.scrollTop / savedMaxScrollTop) * maxScrollTop : storedScroll.scrollTop;
@@ -304,6 +327,7 @@ export const DataViewer = ({ scrollerRef }: { scrollerRef: React.RefObject<HTMLD
       const clampedTop = Math.min(Math.max(0, top), maxScrollTop);
 
       currentScroller.dataset.readerRestoreUntil = String(Date.now() + 200);
+      currentScroller.dataset.readerHeaderAdjustTo = String(clampedTop);
       if (restoreFlagTimeoutId !== undefined) {
         window.clearTimeout(restoreFlagTimeoutId);
       }
@@ -321,6 +345,20 @@ export const DataViewer = ({ scrollerRef }: { scrollerRef: React.RefObject<HTMLD
 
       lastAppliedScrollTop = clampedTop;
       lastRestoredReaderKeyRef.current = readerKey;
+      if (nextArrival) {
+        lastNextArrivalKeyRef.current = location.key;
+        // This reason belongs to one arrival, not to this history entry forever.
+        // Preserve Router key/index, readerScroll, and every other user field.
+        const historyState = window.history.state;
+        if (historyState?.usr?.readerChapterArrival === location.pathname) {
+          const remainingUserState = { ...historyState.usr };
+          delete remainingUserState.readerChapterArrival;
+          window.history.replaceState(
+            { ...historyState, usr: remainingUserState }, document.title, window.location.href
+          );
+        }
+      }
+      delete currentScroller.dataset.readerArrival;
     };
 
     const scheduleRestore = () => {
@@ -397,7 +435,8 @@ export const DataViewer = ({ scrollerRef }: { scrollerRef: React.RefObject<HTMLD
         delete scroller.dataset.readerRestoreUntil;
       }
     };
-  }, [accessDeniedReason, content, fontSize, isDarkMode, parsedCommentTarget, routeInfo, scrollerRef, selectedFont]);
+  }, [accessDeniedReason, content, fontSize, isDarkMode, isLoading, location.key, location.pathname, location.state,
+    parsedCommentTarget, routeInfo, scrollerRef, selectedBook, selectedChapter, selectedFont]);
 
   useEffect(() => {
     injectStyles(iframeRef, { isDarkMode, selectedFont, fontSize });
@@ -814,7 +853,7 @@ export const DataViewer = ({ scrollerRef }: { scrollerRef: React.RefObject<HTMLD
             flushPendingParagraphScroll();
           });
         }}
-        srcDoc={`<html><body style="margin: 0;margin-top: -16px;margin-bottom: -16px;"><div style="height:100%">${content}</div></html></body>`}
+        srcDoc={`<html data-reader-document="${encodeURIComponent(`${selectedBook ?? ''}:${normalizeChapterReference(selectedChapter) ?? ''}`)}"><body style="margin: 0;margin-top: -16px;margin-bottom: -16px;"><div style="height:100%">${content}</div></html></body>`}
         className="block min-h-[1px] w-full flex-grow"
         title="Embedded Content"
       />
@@ -852,12 +891,15 @@ export const DataViewer = ({ scrollerRef }: { scrollerRef: React.RefObject<HTMLD
 
                 const nextChapter = await getNextChapterForBook(book, currentChapter);
                 if (!nextChapter) {
+                  if (scrollerRef.current) scrollerRef.current.dataset.readerArrival = '/reader/end';
                   navigate('/reader/end');
                   return;
                 }
 
                 const nextChapterReference = nextChapter.chapterId || nextChapter.chapter;
-                navigate(getReaderRoute(book, nextChapterReference));
+                const nextPath = getReaderRoute(book, nextChapterReference);
+                if (scrollerRef.current) scrollerRef.current.dataset.readerArrival = nextPath;
+                navigate(nextPath, { state: { readerChapterArrival: nextPath } });
               }}
             >
               Next Chapter
@@ -969,7 +1011,9 @@ const injectStyles = (
   const iframe = iframeRef.current;
   if (iframe) {
     const iframeDocument = iframe.contentDocument;
-    if (iframeDocument) {
+    // A replaced/provisional iframe document can exist before its head/body.
+    // The real load event will initialize the destination document instead.
+    if (iframeDocument?.head && iframeDocument.body) {
       let styleElement = iframeDocument.querySelector<HTMLStyleElement>('style[data-reader-settings]');
       if (!styleElement) {
         styleElement = iframeDocument.createElement('style');

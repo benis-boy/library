@@ -150,7 +150,170 @@ const createReader = async (t, chapter = firstChapter) => {
 
 const scrollerBounds = async (page) => scroller(page).boundingBox();
 
-const findVisibleParagraphPoint = async (page, direction, distance) => {
+const readHeaderPaint = async (page) => control(page, 'header').evaluate((header) => {
+  const bounds = header.getBoundingClientRect();
+  return { top: bounds.top, bottom: bounds.bottom, height: bounds.height };
+});
+
+const readHeaderInputSnapshot = async (page) => control(page, 'header').evaluate((header) => {
+  const raw = header.getAttribute('data-reader-header-input');
+  if (raw === null) return { present: false, parsed: false, value: null };
+
+  const sanitize = (value, depth = 0) => {
+    if (value === null || typeof value === 'boolean') return value;
+    if (typeof value === 'number') return Number.isFinite(value) ? value : null;
+    if (typeof value === 'string') {
+      return /^[A-Za-z0-9_.:-]{1,48}$/.test(value) ? value : { stringLength: value.length };
+    }
+    if (depth >= 3) return { type: Array.isArray(value) ? 'array' : typeof value };
+    if (Array.isArray(value)) return value.slice(0, 16).map((entry) => sanitize(entry, depth + 1));
+    if (typeof value === 'object') {
+      const entries = Object.entries(value)
+        .filter(([key]) => /^[A-Za-z0-9_.:-]{1,48}$/.test(key))
+        .slice(0, 24);
+      return Object.fromEntries(entries.map(([key, entry]) => [key, sanitize(entry, depth + 1)]));
+    }
+    return { type: typeof value };
+  };
+
+  try {
+    return { present: true, parsed: true, value: sanitize(JSON.parse(raw)) };
+  } catch {
+    return { present: true, parsed: false, value: null };
+  }
+});
+
+const expectHeaderHiddenPaint = async (page) => {
+  const paint = await readHeaderPaint(page);
+  assert.ok(paint.height > 0, 'the reader header must retain its rendered layout height while hidden');
+  assert.ok(paint.bottom <= 1, `the hidden header must be fully outside the painted viewport; bottom=${paint.bottom}`);
+};
+
+const performInsufficientUpwardGesture = async (cdp, page, distance = 40) => {
+  assert.ok(distance > 0 && distance < 60, 'each separate correction must stay below the upward qualification distance');
+  const before = await scroller(page).evaluate((element) => element.scrollTop);
+  assert.ok(before > 0, 'an insufficient correction must start above the chapter top');
+  const start = await findVisibleParagraphPoint(page, 'up', distance);
+  await touchDrag(cdp, page, start, { x: start.x, y: start.y + distance });
+  await page.waitForTimeout(230);
+  const after = await scroller(page).evaluate((element) => element.scrollTop);
+  assert.ok(after < before, 'the real upward touch correction must move the native reader scroller');
+  await waitForControlState(page, false, false);
+  await expectHeaderHiddenPaint(page);
+  return after;
+};
+
+const reachTopThroughInsufficientGestures = async (cdp, page, stopBelow = 0) => {
+  let position = await scroller(page).evaluate((element) => element.scrollTop);
+  let gestures = 0;
+  while (position > stopBelow) {
+    assert.ok(gestures < 20, 'bounded native corrections must reach the chapter top');
+    position = await performInsufficientUpwardGesture(cdp, page, 40);
+    gestures += 1;
+  }
+  return position;
+};
+
+const assertHiddenTopHasNoHeaderGap = async (page) => {
+  const geometry = await page.evaluate(() => {
+    const scrollElement = document.querySelector('.app-scroll-container');
+    const frame = document.querySelector('iframe[title="Embedded Content"]');
+    const scrollBounds = scrollElement?.getBoundingClientRect();
+    const frameBounds = frame?.getBoundingClientRect();
+    const header = document.querySelector('[data-reader-control="header"]');
+    const headerBounds = header?.getBoundingClientRect();
+    return {
+      scrollTop: scrollElement?.scrollTop,
+      spacer: document.querySelector('[data-reader-header-spacer="true"]'),
+      scrollTopY: scrollBounds?.top,
+      frameTopY: frameBounds?.top,
+      headerBottom: headerBounds?.bottom,
+    };
+  });
+  assert.equal(geometry.scrollTop, 0, 'the native reader scroller must be at its actual clamped top');
+  assert.equal(geometry.spacer, null, 'a hidden header must not leave a startup/header spacer at the top');
+  assert.ok(geometry.headerBottom !== undefined && geometry.headerBottom <= 1, 'the header must be fully unpainted at the hidden top');
+  assert.ok(
+    geometry.scrollTopY !== undefined && geometry.frameTopY !== undefined && Math.abs(geometry.frameTopY - geometry.scrollTopY) <= 1,
+    'the real chapter iframe must begin at the scroller top with no hidden-header layout gap'
+  );
+};
+
+const performNativeQualificationGesture = async (t, cdp, page, label, origin = 'center') => {
+  const startingTop = await scroller(page).evaluate((element) => element.scrollTop);
+  assert.ok(startingTop >= 0 && startingTop <= 60, `${label}: qualification must begin within 60px of the clamped top`);
+  const startingHeaderPaint = await readHeaderPaint(page);
+  assert.ok(startingHeaderPaint.height > 0, `${label}: the header height must be measurable before native touch begins`);
+  // Reserve enough real prose viewport for a release at least 75% through the
+  // header, even if the +80px observation is just past the deadzone.
+  const maximumReleaseDistance = 80 + Math.ceil(startingHeaderPaint.height * 0.75);
+  const start = await findVisibleParagraphPoint(page, 'up', maximumReleaseDistance, origin);
+  const snapshots = [];
+  const capture = async (point, distance) => {
+    const snapshot = {
+      point,
+      fingerTravel: distance,
+      scrollTop: await scroller(page).evaluate((element) => element.scrollTop),
+      paint: await readHeaderPaint(page),
+      input: await readHeaderInputSnapshot(page),
+    };
+    snapshots.push(snapshot);
+    t.diagnostic(`${label} header-input ${point}: ${JSON.stringify(snapshot)}`);
+    return snapshot;
+  };
+
+  // Keep one real CDP touch contact active while moving through the deadzone,
+  // reaching the clamped top, and continuing beyond it. No DOM-synthetic input
+  // or programmatic scroll is used for the outcome transition.
+  await dispatchTouch(cdp, page, 'touchStart', start.x, start.y);
+  const touchStartSnapshot = await capture('touchstart', 0);
+  assert.ok(touchStartSnapshot.input.present && touchStartSnapshot.input.parsed, `${label}: bounded header input diagnostics must be available after touchstart`);
+  await dispatchTouch(cdp, page, 'touchMove', start.x, start.y + 35);
+  const thirtyFiveSnapshot = await capture('+35', 35);
+  assert.ok(thirtyFiveSnapshot.input.present && thirtyFiveSnapshot.input.parsed, `${label}: bounded header input diagnostics must parse after +35px`);
+  await waitForControlState(page, false, false);
+  await expectHeaderHiddenPaint(page);
+
+  await dispatchTouch(cdp, page, 'touchMove', start.x, start.y + 55);
+  const fiftyFiveSnapshot = await capture('+55', 55);
+  assert.ok(fiftyFiveSnapshot.input.present && fiftyFiveSnapshot.input.parsed, `${label}: bounded header input diagnostics must parse after +55px`);
+  assert.ok(fiftyFiveSnapshot.scrollTop <= 1, `${label}: the same gesture must reach the native top clamp; snapshots=${JSON.stringify(snapshots)}`);
+  await waitForControlState(page, false, false);
+  await expectHeaderHiddenPaint(page);
+  await assertHiddenTopHasNoHeaderGap(page);
+
+  await dispatchTouch(cdp, page, 'touchMove', start.x, start.y + 80);
+  const eightySnapshot = await capture('+80', 80);
+  assert.ok(eightySnapshot.input.present && eightySnapshot.input.parsed, `${label}: bounded header input diagnostics must parse after +80px`);
+  const partialPaint = eightySnapshot.paint;
+  const afterEighty = eightySnapshot.scrollTop;
+  const openAfterEighty = await control(page, 'header').getAttribute('data-reader-control-open');
+  const partialDiagnostic = `startingTop=${startingTop}, top=${partialPaint.top}, bottom=${partialPaint.bottom}, height=${partialPaint.height}, scrollTop=${afterEighty}, open=${openAfterEighty}, nativeTravel=80, snapshots=${JSON.stringify(snapshots)}`;
+  assert.ok(partialPaint.top < 0 && partialPaint.bottom > 1 && partialPaint.bottom < partialPaint.height - 1,
+    `${label}: expected partial header paint after +80px native travel; ${partialDiagnostic}`);
+  assert.equal(afterEighty, 0, `${label}: continued input must remain clamped at the actual top; ${partialDiagnostic}`);
+
+  const releaseDistance = 80 + Math.max(0, Math.ceil(partialPaint.height * 0.75 - partialPaint.bottom));
+  assert.ok(releaseDistance <= maximumReleaseDistance, `${label}: the prose start point must reserve the dynamic release distance`);
+  await dispatchTouch(cdp, page, 'touchMove', start.x, start.y + releaseDistance);
+  const releasePaint = await readHeaderPaint(page);
+  assert.ok(
+    releasePaint.bottom > releasePaint.height * 0.5 && releasePaint.bottom < releasePaint.height - 1,
+    `${label}: the still-active native gesture must paint past the 50% snap midpoint but remain partial before release; top=${releasePaint.top}, bottom=${releasePaint.bottom}, height=${releasePaint.height}, releaseTravel=${releaseDistance}`
+  );
+
+  await dispatchTouch(cdp, page, 'touchEnd', start.x, start.y + releaseDistance);
+  await page.waitForFunction(() => {
+    const header = document.querySelector('[data-reader-control="header"]');
+    return header?.getAttribute('data-reader-control-open') === 'true' && header.getAttribute('data-reader-settling') === 'false';
+  }, undefined, { timeout: 5000 });
+  const settledPaint = await readHeaderPaint(page);
+  assert.ok(Math.abs(settledPaint.top) <= 1, `${label}: the settled header must be fully painted at the visible endpoint`);
+  assert.ok(settledPaint.bottom >= settledPaint.height - 1, `${label}: the settled visible header must retain its full painted height`);
+  await waitForControlState(page, true, false);
+};
+
+const findVisibleParagraphPoint = async (page, direction, distance, origin = 'center') => {
   const frame = page.frameLocator('iframe[title="Embedded Content"]');
   const paragraphCount = await frame.locator('p').count();
   const bounds = await scrollerBounds(page);
@@ -164,20 +327,30 @@ const findVisibleParagraphPoint = async (page, direction, distance) => {
     const paragraph = frame.locator('p').nth(index);
     const box = await paragraph.boundingBox();
     if (!box || box.width < 80 || box.height < 18) continue;
-    const x = box.x + Math.min(box.width / 2, 160);
+    const x = origin === 'left' ? 30 : box.x + Math.min(box.width / 2, 160);
     const visibleStart = Math.max(box.y + 8, bounds.y + 70, minStartY);
     const visibleEnd = Math.min(box.y + box.height - 8, bounds.y + bounds.height - 30, maxStartY);
-    if (x <= 60 || x >= bounds.x + bounds.width - 20 || visibleStart > visibleEnd) continue;
+    if (origin === 'left') {
+      if (x <= 0 || x >= 60 || x < box.x || x >= box.x + box.width || visibleStart > visibleEnd) continue;
+    } else if (x <= 60 || x >= bounds.x + bounds.width - 20 || visibleStart > visibleEnd) {
+      continue;
+    }
 
     const point = { x, y: (visibleStart + visibleEnd) / 2 };
     const hitTarget = await page.evaluate(({ x: pointX, y: pointY }) => {
       const target = document.elementFromPoint(pointX, pointY);
+      const frame = document.querySelector('iframe[title="Embedded Content"]');
+      const frameBounds = frame?.getBoundingClientRect();
+      const framePoint = frameBounds
+        ? frame.contentDocument?.elementFromPoint(pointX - frameBounds.left, pointY - frameBounds.top)
+        : null;
       return {
         inRevealSurface: !!target?.closest('[data-reader-reveal-surface="true"]'),
         embeddedContent: target?.matches('iframe[title="Embedded Content"]') ?? false,
+        prose: !!framePoint?.closest('p'),
       };
     }, point);
-    if (hitTarget.inRevealSurface && hitTarget.embeddedContent) return point;
+    if (hitTarget.inRevealSurface && hitTarget.embeddedContent && hitTarget.prose) return point;
   }
   throw new Error(`Could not find visible prose with safe ${direction}-scroll endpoints for native touch input.`);
 };
@@ -228,28 +401,6 @@ const scrollContent = async (cdp, page, direction, distance = 250) => {
   return await scroller(page).evaluate((element) => element.scrollTop);
 };
 
-const edgePoint = async (page, name) => {
-  const surface = page.locator('[data-reader-reveal-surface="true"]');
-  await surface.waitFor({ state: 'attached', timeout: 5000 });
-  const bounds = await surface.boundingBox();
-  const viewport = page.viewportSize();
-  assert.ok(bounds && viewport, 'the delegated reveal surface and mobile viewport must be measurable');
-  const point = name === 'header' ? { x: 180, y: 2 } : { x: 2, y: 180 };
-  assert.ok(point.x >= bounds.x && point.x < bounds.x + bounds.width && point.y >= bounds.y && point.y < bounds.y + bounds.height, `${name} reveal origin must be inside the app root`);
-  assert.ok(point.x < viewport.width && point.y < viewport.height, `${name} reveal origin must be inside the browser viewport`);
-  if (name === 'header') assert.ok(point.y <= 60, 'header reveal must begin at the designated top-edge origin');
-  if (name === 'navigator') assert.ok(point.x <= 60 && point.y > 60, 'navigator reveal must begin at the designated left-edge origin, outside the header origin');
-  const hitTarget = await page.evaluate(({ x, y }) => {
-    const target = document.elementFromPoint(x, y);
-    return {
-      inRevealSurface: !!target?.closest('[data-reader-reveal-surface="true"]'),
-      embeddedContent: target?.matches('iframe[title="Embedded Content"]') ?? false,
-    };
-  }, point);
-  assert.ok(hitTarget.inRevealSurface || hitTarget.embeddedContent, `${name} gesture must hit the app surface or actual reader iframe, not an automation-only overlay`);
-  return point;
-};
-
 const ensureHiddenByContentScroll = async (cdp, page) => {
   if ((await control(page, 'header').getAttribute('data-reader-control-open')) === 'true') {
     await scrollContent(cdp, page, 'down', 220);
@@ -295,7 +446,40 @@ const clickReachableNextChapter = async (page) => {
   }, { x: buttonBounds.x + buttonBounds.width / 2, y: buttonBounds.y + buttonBounds.height / 2 });
   assert.ok(buttonReceivesInput, 'the visible Next Chapter button must not be covered at its real input point');
   await button.click();
+  return await page.evaluate(() => {
+    const state = window.history.state;
+    if (!state || typeof state !== 'object') return { present: false, chapterId: null };
+    const candidates = [state, state.usr].filter((candidate) => candidate && typeof candidate === 'object');
+    for (const candidate of candidates) {
+      if (!Object.prototype.hasOwnProperty.call(candidate, 'readerChapterArrival')) continue;
+      const marker = candidate.readerChapterArrival;
+      const chapterValue = typeof marker === 'string'
+        ? marker.split('/').filter(Boolean).at(-1)
+        : marker && typeof marker === 'object'
+          ? marker.chapterId
+          : null;
+      return {
+        present: true,
+        chapterId: typeof chapterValue === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(chapterValue) ? chapterValue : null,
+      };
+    }
+    return { present: false, chapterId: null };
+  });
 };
+
+const readBookmarkSummary = async (page, storageKey) => page.evaluate((key) => {
+  const raw = window.localStorage.getItem(key);
+  if (!raw) return null;
+  try {
+    const value = JSON.parse(raw);
+    return {
+      chapter: typeof value?.chapter === 'string' ? value.chapter : null,
+      scrollTop: Number.isFinite(value?.scrollTop) ? value.scrollTop : null,
+    };
+  } catch {
+    return null;
+  }
+}, storageKey);
 
 test('G1.1 — first prose scroll naturally hides both controls; ordinary scrolling and text interaction keep them hidden', async (t) => {
   const { page, cdp } = await createReader(t);
@@ -310,8 +494,10 @@ test('G1.1 — first prose scroll naturally hides both controls; ordinary scroll
   assert.ok(furtherDownPosition > firstDownPosition, 'ordinary downward reading scroll must continue to work after controls hide');
   await waitForControlState(page, false, false);
 
-  const upwardPosition = await scrollContent(cdp, page, 'up', 180);
+  const upwardPosition = await scrollContent(cdp, page, 'up', 40);
   assert.ok(upwardPosition < furtherDownPosition, 'ordinary upward reading scroll must remain usable');
+  await waitForControlState(page, false, false);
+  await page.waitForTimeout(260);
   await waitForControlState(page, false, false);
 
   const prosePoint = await findVisibleParagraphPoint(page, 'up', 0);
@@ -320,29 +506,88 @@ test('G1.1 — first prose scroll naturally hides both controls; ordinary scroll
   assert.ok((await scroller(page).evaluate((element) => element.scrollHeight)) > (await scroller(page).evaluate((element) => element.clientHeight)));
 });
 
-test('G1.1 — canceled gestures preserve reading scroll; only designated header and navigator origins reveal controls', async (t) => {
+test('G1.1 — qualified prose scrolling restores the header; the navigator remains deliberately requested', async (t) => {
   const { page, cdp } = await createReader(t);
   await scrollContent(cdp, page, 'down', 260);
   await waitForControlState(page, false, false);
 
-  const topOrigin = await edgePoint(page, 'header');
-  await touchDrag(cdp, page, topOrigin, { x: topOrigin.x, y: topOrigin.y + 25 }, { cancel: true, steps: 2 });
+  const prosePoint = await findVisibleParagraphPoint(page, 'up', 25);
+  await touchDrag(cdp, page, prosePoint, { x: prosePoint.x, y: prosePoint.y + 25 }, { cancel: true, steps: 2 });
   await waitForControlState(page, false, false);
   const afterCancel = await scrollContent(cdp, page, 'down', 220);
-  assert.ok(afterCancel > 0, 'a canceled edge gesture must not capture or lock subsequent actual prose scrolling');
+  assert.ok(afterCancel > 0, 'a canceled prose gesture must not capture or lock subsequent actual prose scrolling');
   await waitForControlState(page, false, false);
 
-  const headerOrigin = await edgePoint(page, 'header');
-  await touchDrag(cdp, page, headerOrigin, { x: headerOrigin.x, y: headerOrigin.y + 180 });
+  await scrollContent(cdp, page, 'up', 180);
+  await waitForControlState(page, true, false);
+  await openChapterNavigator(page);
+  await waitForControlState(page, true, true);
+});
+
+test('G1.1.4 — native top-boundary travel stays gap-free below threshold, then recovers across the clamp and from a fresh top gesture', async (t) => {
+  const { page, cdp } = await createReader(t);
+  await scrollContent(cdp, page, 'down', 260);
+  await waitForControlState(page, false, false);
+  await expectHeaderHiddenPaint(page);
+
+  // Separate, completed 40px corrections must not aggregate into qualification.
+  // Stop within one threshold of the top, then cross the remaining boundary and
+  // continue upward on one uninterrupted native touch gesture.
+  let position = await scroller(page).evaluate((element) => element.scrollTop);
+  let corrections = 0;
+  while (position > 45) {
+    assert.ok(corrections < 20, 'separate insufficient native gestures must reach the top neighborhood');
+    position = await performInsufficientUpwardGesture(cdp, page, Math.min(40, position - 20));
+    corrections += 1;
+  }
+  if (position <= 0) {
+    await scrollContent(cdp, page, 'down', 40);
+    position = await scroller(page).evaluate((element) => element.scrollTop);
+  }
+  assert.ok(position > 0 && position <= 60, 'the boundary-crossing gesture must start above, but within 60px of, the top');
+
+  // Ensure the same uninterrupted gesture itself reaches the top and continues
+  // beyond the clamp; the preceding setup did not programmatically reposition.
+  await performNativeQualificationGesture(t, cdp, page, 'continuous boundary gesture');
+
+  // A downward prose gesture hides controls again. Return to the top using only
+  // independent sub-threshold real touch corrections, then qualify a fresh touch
+  // begun at scrollTop zero.
+  await scrollContent(cdp, page, 'down', 180);
+  await waitForControlState(page, false, false);
+  await reachTopThroughInsufficientGestures(cdp, page, 0);
+  await assertHiddenTopHasNoHeaderGap(page);
+  await performNativeQualificationGesture(t, cdp, page, 'fresh gesture beginning at the top');
+});
+
+test('G1.1.4 — left-side native top-boundary recovery has no screen-origin gate', async (t) => {
+  const { page, cdp } = await createReader(t);
+  await scrollContent(cdp, page, 'down', 260);
+  await waitForControlState(page, false, false);
+  await expectHeaderHiddenPaint(page);
+
+  let position = await scroller(page).evaluate((element) => element.scrollTop);
+  let corrections = 0;
+  while (position > 45) {
+    assert.ok(corrections < 20, 'separate insufficient native gestures must reach the top neighborhood');
+    position = await performInsufficientUpwardGesture(cdp, page, Math.min(40, position - 20));
+    corrections += 1;
+  }
+  if (position <= 0) {
+    await scrollContent(cdp, page, 'down', 40);
+    position = await scroller(page).evaluate((element) => element.scrollTop);
+  }
+  assert.ok(position > 0 && position <= 60, 'the left-origin boundary gesture must start above, but within 60px of, the top');
+
+  await performNativeQualificationGesture(t, cdp, page, 'left-side continuous boundary gesture', 'left');
   await waitForControlState(page, true, false);
 
-  // Swiping in the ordinary content direction hides it again; direction alone never reveals it.
-  await scrollContent(cdp, page, 'down', 220);
+  await scrollContent(cdp, page, 'down', 180);
   await waitForControlState(page, false, false);
-
-  const navigatorOrigin = await edgePoint(page, 'navigator');
-  await touchDrag(cdp, page, navigatorOrigin, { x: navigatorOrigin.x + 180, y: navigatorOrigin.y });
-  await waitForControlState(page, false, true);
+  await reachTopThroughInsufficientGestures(cdp, page, 0);
+  await assertHiddenTopHasNoHeaderGap(page);
+  await performNativeQualificationGesture(t, cdp, page, 'left-side fresh gesture beginning at the top', 'left');
+  await waitForControlState(page, true, false);
 });
 
 test('G1.2 — revisiting a real chapter from the navigator then using Next Chapter starts the destination at its top', async (t) => {
@@ -354,8 +599,7 @@ test('G1.2 — revisiting a real chapter from the navigator then using Next Chap
   assert.ok(secondPosition > 0, 'the visited destination must have a real non-top scroll position before returning');
   await waitForControlState(page, false, false);
 
-  const headerOrigin = await edgePoint(page, 'header');
-  await touchDrag(cdp, page, headerOrigin, { x: headerOrigin.x, y: headerOrigin.y + 180 });
+  await scrollContent(cdp, page, 'up', 180);
   await waitForControlState(page, true, false);
   const firstFingerprint = await visitChapterFromNavigator(page, firstChapter, visitedFingerprint);
   assert.notEqual(firstFingerprint, visitedFingerprint, 'the menu must have loaded distinct first-chapter content');
@@ -405,4 +649,68 @@ test('G1.2 — reachable Next Chapter traverses every published SoWB chapter and
   }
 
   assert.equal(lastChapter.chapterId, chapters.at(-1).chapterId, 'the end transition must follow the last real manifest chapter');
+});
+
+test('G1.2 — reloading after Next Chapter resumes the saved destination bookmark', async (t) => {
+  assert.ok(chapters.length >= 2, 'the published story must provide a real Next Chapter destination');
+  const { page, cdp, fingerprint: firstFingerprint } = await createReader(t);
+  const destination = chapters[1];
+  const storageKey = 'reader_scroll:SoWB';
+
+  await scrollContent(cdp, page, 'down', 260);
+  await waitForControlState(page, false, false);
+  const arrivalAtClick = await clickReachableNextChapter(page);
+  assert.equal(arrivalAtClick.present, true, 'Next Chapter must record its own arrival marker in browser history state');
+  assert.equal(arrivalAtClick.chapterId, destination.chapterId, 'the arrival marker must identify the actual destination chapter');
+
+  const destinationFingerprint = await waitForChapter(page, destination, firstFingerprint);
+  assert.notEqual(destinationFingerprint, firstFingerprint, 'Next Chapter must load a distinct real chapter document');
+  await waitForControlState(page, false, false);
+  await waitForTop(page);
+
+  const consumedArrival = await page.evaluate(() => {
+    const state = window.history.state;
+    if (!state || typeof state !== 'object') return false;
+    const candidates = [state, state.usr].filter((candidate) => candidate && typeof candidate === 'object');
+    return candidates.every((candidate) => !Object.prototype.hasOwnProperty.call(candidate, 'readerChapterArrival'));
+  });
+  assert.equal(consumedArrival, true, 'the matching destination arrival marker must be consumed without replacing unrelated browser history state');
+
+  await scrollContent(cdp, page, 'down', 250);
+  await waitForControlState(page, false, false);
+  await page.waitForFunction(async ({ key, chapterId }) => {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return false;
+    try {
+      const value = JSON.parse(raw);
+      return value?.chapter === chapterId && Number.isFinite(value.scrollTop) && value.scrollTop > 0;
+    } catch {
+      return false;
+    }
+  }, { key: storageKey, chapterId: destination.chapterId }, { timeout: 10000 });
+  const savedBookmark = await readBookmarkSummary(page, storageKey);
+  assert.equal(savedBookmark?.chapter, destination.chapterId, 'the saved bookmark must belong to the loaded destination');
+  assert.ok(Number.isFinite(savedBookmark?.scrollTop) && savedBookmark.scrollTop > 0, 'native reading must save a nonzero destination bookmark');
+
+  const hiddenHeaderHeight = (await readHeaderPaint(page)).height;
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  const reloadedFingerprint = await waitForChapter(page, destination);
+  assert.equal(reloadedFingerprint, destinationFingerprint, 'reload must retain the actual destination chapter identity and content');
+  await waitForControlState(page, true, false);
+  await page.waitForFunction(() => {
+    const element = document.querySelector('.app-scroll-container');
+    const header = document.querySelector('[data-reader-control="header"]');
+    return !!element && !element.hasAttribute('data-reader-restore-until') && header?.getAttribute('data-reader-settling') === 'false';
+  }, undefined, { timeout: 10000 });
+  await page.waitForTimeout(300);
+
+  const restoredTop = await scroller(page).evaluate((element) => element.scrollTop);
+  assert.ok(restoredTop > 0, 'reload must restore a nonzero reading position rather than forcibly returning to chapter top');
+  assert.ok(
+    Math.abs(restoredTop - savedBookmark.scrollTop) <= hiddenHeaderHeight + 20,
+    `reload should preserve the saved reading position within the declared header-layout variance; saved=${savedBookmark.scrollTop}, restored=${restoredTop}, headerHeight=${hiddenHeaderHeight}`
+  );
+  const bookmarkAfterReload = await readBookmarkSummary(page, storageKey);
+  assert.equal(bookmarkAfterReload?.chapter, destination.chapterId, 'reload must retain the destination bookmark chapter');
+  assert.ok(Number.isFinite(bookmarkAfterReload?.scrollTop) && bookmarkAfterReload.scrollTop > 0, 'reload must retain a nonzero destination bookmark');
 });

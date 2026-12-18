@@ -7,15 +7,24 @@ import basicBookData from '../basicBookData';
 import { fetchNotificationSummary } from '../comments/comments-api';
 import { NotificationsModal } from './notifications-modal';
 import { getHeaderHeightPx } from '../header-layout';
+import { READER_HEADER_SETTLE_TRANSITION_MS } from '../hooks/useReaderHeaderMotion';
 
 const navigationButtonClassName = 'bg-[#BE3144] h-11 w-11 flex shrink-0 items-center justify-center';
 
 const WebsiteHeader = ({
   isHeaderVisible,
+  isReaderRoute,
+  hiddenProgress,
+  settling,
+  finishSettling,
   setNavigatorVisible,
   ref,
 }: {
   isHeaderVisible: boolean;
+  isReaderRoute: boolean;
+  hiddenProgress: number;
+  settling: boolean;
+  finishSettling: () => void;
   setNavigatorVisible: React.Dispatch<React.SetStateAction<boolean>>;
   ref: React.RefObject<HTMLDivElement | null>;
 }) => {
@@ -28,6 +37,8 @@ const WebsiteHeader = ({
   const isLargeScreen = useMediaQuery(theme.breakpoints.up('lg'));
   const isPortrait = useMediaQuery('(orientation: portrait)');
   const headerHeight = getHeaderHeightPx({ isPortrait, isLargeScreen });
+  const isFullyHidden = isReaderRoute ? hiddenProgress >= 1 && !settling : !isHeaderVisible;
+  const canInteract = isReaderRoute ? hiddenProgress === 0 && !settling : isHeaderVisible;
 
   const [notificationUnreadCount, setNotificationUnreadCount] = useState(0);
   const [notificationLastCheckedAt, setNotificationLastCheckedAt] = useState(0);
@@ -120,9 +131,10 @@ const WebsiteHeader = ({
       <Box
         ref={ref}
         data-reader-control="header"
-        data-reader-control-open={isHeaderVisible ? 'true' : 'false'}
+        data-reader-control-open={canInteract ? 'true' : 'false'}
+        data-reader-settling={isReaderRoute && settling ? 'true' : 'false'}
         sx={{
-          position: hasTouch && !isHeaderVisible ? 'fixed' : 'relative',
+          position: isReaderRoute ? 'fixed' : hasTouch && !isHeaderVisible ? 'fixed' : 'relative',
           top: 0,
           zIndex: 1500,
           width: '100%',
@@ -133,13 +145,26 @@ const WebsiteHeader = ({
           backgroundColor: '#09122C',
           color: '#FFFFFF',
           boxShadow: theme.shadows[4],
-          transform: isHeaderVisible ? 'translateY(0)' : 'translateY(-100%)',
-          transition: 'transform 0.225s ease',
-          visibility: isHeaderVisible ? 'visible' : 'hidden',
-          pointerEvents: isHeaderVisible ? 'auto' : 'none',
+          transform: isReaderRoute
+            ? `translateY(-${hiddenProgress * 100}%)`
+            : isHeaderVisible ? 'translateY(0)' : 'translateY(-100%)',
+          transition: isReaderRoute
+            ? settling ? `transform ${READER_HEADER_SETTLE_TRANSITION_MS}ms ease-out` : 'none'
+            : 'transform 0.225s ease',
+          '@media (prefers-reduced-motion: reduce)': {
+            transition: 'none',
+          },
+          visibility: isFullyHidden ? 'hidden' : 'visible',
+          pointerEvents: canInteract ? 'auto' : 'none',
         }}
         className="w-full"
-        aria-hidden={!isHeaderVisible}
+        aria-hidden={!canInteract}
+        inert={!canInteract}
+        onTransitionEnd={(event) => {
+          if (isReaderRoute && event.target === event.currentTarget && event.propertyName === 'transform') {
+            finishSettling();
+          }
+        }}
       >
       <Box
         sx={{

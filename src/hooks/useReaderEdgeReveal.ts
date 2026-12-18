@@ -1,26 +1,23 @@
 import { useCallback, useEffect, useRef } from 'react';
 
-type EdgeGesture = 'header' | 'navigator' | null;
+type EdgeGesture = 'navigator' | null;
 
-const REVEAL_EDGE_SIZE = 60;
+export const READER_NAVIGATOR_EDGE_SIZE = 60;
 const REVEAL_DISTANCE = 60;
 
 /**
- * Recognizes deliberate reader-control reveal swipes without taking ownership
- * of the browser's scrolling gesture. Ordinary and canceled touches are never
- * prevented or captured beyond this app-root event delegation.
+ * Recognizes only the separate deliberate navigator swipe. Header recovery is
+ * handled by scroll-linked reader motion, never by a screen-origin gesture.
  */
 export const useReaderEdgeReveal = ({
   rootRef,
   enabled,
   allowNavigator,
-  onRevealHeader,
   onRevealNavigator,
 }: {
   rootRef: React.RefObject<HTMLDivElement | null>;
   enabled: boolean;
   allowNavigator: boolean;
-  onRevealHeader: () => void;
   onRevealNavigator: () => void;
 }) => {
   const gestureRef = useRef<{
@@ -42,8 +39,7 @@ export const useReaderEdgeReveal = ({
     const touch = touches[0];
     const clientX = touch.clientX + offset.x;
     const clientY = touch.clientY + offset.y;
-    const kind = clientY <= REVEAL_EDGE_SIZE ? 'header' :
-      allowNavigator && clientX <= REVEAL_EDGE_SIZE ? 'navigator' : null;
+    const kind = allowNavigator && clientX <= READER_NAVIGATOR_EDGE_SIZE && clientY > READER_NAVIGATOR_EDGE_SIZE ? 'navigator' : null;
     if (!kind) {
       return;
     }
@@ -77,10 +73,13 @@ export const useReaderEdgeReveal = ({
 
     const deltaX = touch.clientX + offset.x - gesture.startX;
     const deltaY = touch.clientY + offset.y - gesture.startY;
-    if (gesture.kind === 'header' && deltaY >= REVEAL_DISTANCE && deltaY > Math.abs(deltaX)) {
+    // A left-side prose contact is not navigator intent merely because of x.
+    // Once it starts vertically, do not reinterpret later drift as menu reveal.
+    if (Math.abs(deltaY) > Math.abs(deltaX)) {
       gestureRef.current = null;
-      onRevealHeader();
-    } else if (
+      return;
+    }
+    if (
       gesture.kind === 'navigator' &&
       deltaX >= REVEAL_DISTANCE &&
       deltaX > Math.abs(deltaY)
@@ -88,7 +87,7 @@ export const useReaderEdgeReveal = ({
       gestureRef.current = null;
       onRevealNavigator();
     }
-  }, [onRevealHeader, onRevealNavigator]);
+  }, [onRevealNavigator]);
 
   const onTouchStartCapture = useCallback((event: React.TouchEvent<HTMLDivElement>) => {
     startGesture(Array.from(event.touches));

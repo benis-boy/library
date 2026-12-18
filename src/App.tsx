@@ -1,17 +1,19 @@
 import { Box } from '@mui/material';
-import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { GalleryNavigator } from './components/gallery/GalleryNavigator';
 import { GalleryTagOption } from './components/gallery/tagUtils';
 import WebsiteHeader from './components/header';
 import { Navigator } from './components/navigator';
 import { ConfigurationProvider } from './context/ConfigurationProvider';
-import { HEADER_VISIBLE_SCROLLER_CLASSES } from './header-layout';
+import { getHeaderHeight, HEADER_VISIBLE_SCROLLER_CLASSES } from './header-layout';
 import { DEFAULT_BOOK, getReaderRoute, parseReaderRoute } from './context/LibraryContext';
 import { LibraryProvider } from './context/LibraryProvider';
 import { PatreonProvider } from './context/PatreonProvider';
 import { setReaderScroll } from './storage/appStorage';
 import { useReaderEdgeReveal } from './hooks/useReaderEdgeReveal';
+import { useReaderHeaderMotion } from './hooks/useReaderHeaderMotion';
 
 const Homepage = lazy(() => import('./components/homepage').then((module) => ({ default: module.Homepage })));
 const GalleryPage = lazy(() =>
@@ -41,25 +43,156 @@ export function InnerApp() {
   const hasTouch = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
   const isIosDevice = /iPad|iPhone|iPod/i.test(navigator.userAgent) ||
     (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  const [isHeaderVisible, setIsHeaderVisible] = useState(true);
   const [isNavigatorVisible, setIsNavigatorVisible] = useState(() => !hasTouch);
   const [galleryTagOptions, setGalleryTagOptions] = useState<GalleryTagOption[]>([]);
   const previousReaderRouteRef = useRef(isReaderRoute);
-
-  useEffect(() => {
-    if (previousReaderRouteRef.current && !isReaderRoute) {
-      setIsHeaderVisible(true);
-    }
-    previousReaderRouteRef.current = isReaderRoute;
-  }, [isReaderRoute]);
-
   const scrollerRef = useRef<HTMLDivElement>(null);
   const appRootRef = useRef<HTMLDivElement>(null);
   const drawerRef = useRef<HTMLDivElement>(null);
   const headerRef = useRef<HTMLDivElement>(null);
-  const lastScrollY = useRef(0);
-  const lastScrollMaxY = useRef(0);
   const scrollSaveTimeoutRef = useRef<number | undefined>(undefined);
+
+  const [headerHeight, setHeaderHeight] = useState<number>(() => getHeaderHeight({
+    isPortrait: window.matchMedia('(orientation: portrait)').matches,
+    isLargeScreen: window.matchMedia('(min-width: 1200px)').matches,
+  }));
+
+  useLayoutEffect(() => {
+    // Mark the route commit before loading can remove/shrink the old iframe.
+    // Arrival is lifecycle state, not a timed input-suppression window.
+    if (isReaderRoute && scrollerRef.current) {
+      scrollerRef.current.dataset.readerArrival = location.pathname;
+      if (location.pathname === ROUTE_PATHS.readerEnd) {
+        const previousTop = scrollerRef.current.scrollTop;
+        scrollerRef.current.scrollTop = 0;
+        if (scrollerRef.current.scrollTop !== previousTop) {
+          scrollerRef.current.dataset.readerHeaderAdjustTo = '0';
+        } else {
+          delete scrollerRef.current.dataset.readerHeaderAdjustTo;
+        }
+        delete scrollerRef.current.dataset.readerArrival;
+      }
+    } else if (scrollerRef.current) {
+      delete scrollerRef.current.dataset.readerArrival;
+    }
+  }, [isReaderRoute, location.pathname]);
+
+  useLayoutEffect(() => {
+    const header = headerRef.current;
+    if (!header) {
+      return;
+    }
+    const updateHeight = () => {
+      const nextHeight = header.getBoundingClientRect().height;
+      if (nextHeight > 0) {
+        setHeaderHeight(nextHeight);
+      }
+    };
+    updateHeight();
+    const observer = new ResizeObserver(updateHeight);
+    observer.observe(header);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    const scroller = scrollerRef.current;
+    return () => {
+      if (scroller) {
+        delete scroller.dataset.readerHeaderAdjustTo;
+      }
+    };
+  }, []);
+
+  const headerMotion = useReaderHeaderMotion({
+    rootRef: appRootRef,
+    scrollerRef,
+    headerRef,
+    enabled: isReaderRoute,
+    ignoreRestoreUntil: !hasTouch,
+    routeKey: location.pathname,
+    headerHeight,
+  });
+  const isMotionReaderRoute = isReaderRoute;
+  const isHeaderVisible = isMotionReaderRoute ? headerMotion.hiddenProgress < 1 : true;
+  const { reconcileProgrammaticScroll } = headerMotion;
+  const [readerHeaderSpacerHeight, setReaderHeaderSpacerHeight] = useState<number>(headerHeight);
+  const readerHeaderSpacerHeightRef = useRef(headerHeight);
+  const pendingSpacerScrollRef = useRef<{ previousTop: number; delta: number } | null>(null);
+
+  useLayoutEffect(() => {
+    if (previousReaderRouteRef.current && !isReaderRoute) {
+      pendingSpacerScrollRef.current = null;
+      headerMotion.reset();
+      if (scrollerRef.current) {
+        delete scrollerRef.current.dataset.readerHeaderAdjustTo;
+      }
+      readerHeaderSpacerHeightRef.current = headerHeight;
+      setReaderHeaderSpacerHeight(headerHeight);
+    }
+    if (!previousReaderRouteRef.current && isReaderRoute) {
+      const spacerHeight = headerMotion.hiddenProgress >= 1 ? 0 : headerHeight;
+      readerHeaderSpacerHeightRef.current = spacerHeight;
+      setReaderHeaderSpacerHeight(spacerHeight);
+    }
+    previousReaderRouteRef.current = isReaderRoute;
+  }, [headerHeight, headerMotion, isReaderRoute]);
+
+  useLayoutEffect(() => {
+    const scroller = scrollerRef.current;
+    if (!isMotionReaderRoute || !scroller) {
+      return;
+    }
+
+    const syncSpacerToPaintedHeader = (flush = false) => {
+      const header = headerRef.current;
+      if (!header) return;
+      const visibleHeaderHeight = Math.min(
+        headerHeight,
+        Math.max(0, header.getBoundingClientRect().bottom - scroller.getBoundingClientRect().top)
+      );
+      const spacerDelta = visibleHeaderHeight - readerHeaderSpacerHeightRef.current;
+      if (spacerDelta === 0) return;
+
+      pendingSpacerScrollRef.current = { previousTop: scroller.scrollTop, delta: spacerDelta };
+      readerHeaderSpacerHeightRef.current = visibleHeaderHeight;
+      const updateSpacer = () => setReaderHeaderSpacerHeight(visibleHeaderHeight);
+      if (flush) flushSync(updateSpacer);
+      else updateSpacer();
+    };
+
+    syncSpacerToPaintedHeader();
+    if (!headerMotion.settling) return;
+
+    let frameId = 0;
+    const sampleSettlingPaint = () => {
+      syncSpacerToPaintedHeader(true);
+      frameId = window.requestAnimationFrame(sampleSettlingPaint);
+    };
+    frameId = window.requestAnimationFrame(sampleSettlingPaint);
+    return () => window.cancelAnimationFrame(frameId);
+  }, [
+    headerHeight,
+    headerMotion.hiddenProgress,
+    headerMotion.settling,
+    isMotionReaderRoute,
+  ]);
+
+  useLayoutEffect(() => {
+    const adjustment = pendingSpacerScrollRef.current;
+    const scroller = scrollerRef.current;
+    if (!adjustment || !scroller || !isMotionReaderRoute) return;
+    if (readerHeaderSpacerHeight !== readerHeaderSpacerHeightRef.current) return;
+    pendingSpacerScrollRef.current = null;
+    // React has now committed the painted spacer. Growing it before writing
+    // scrollTop avoids clamping against the OLD scroll range; shrinking it is
+    // likewise reconciled after the browser's layout clamp, before input resumes.
+    const maximum = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+    const nextTop = adjustment.previousTop > 1
+      ? Math.min(maximum, Math.max(0, adjustment.previousTop + adjustment.delta))
+      : Math.min(maximum, adjustment.previousTop);
+    scroller.scrollTop = nextTop;
+    reconcileProgrammaticScroll(Math.max(0, scroller.scrollTop), maximum);
+  }, [isMotionReaderRoute, readerHeaderSpacerHeight, reconcileProgrammaticScroll]);
 
   const activeReaderRoute = useMemo(() => {
     const match = location.pathname.match(/^\/reader\/([^/]+)\/([^/]+)$/);
@@ -103,13 +236,11 @@ export function InnerApp() {
     [activeReaderRoute, saveReaderScrollNow]
   );
 
-  const revealHeader = useCallback(() => setIsHeaderVisible(true), []);
   const revealNavigator = useCallback(() => setIsNavigatorVisible(true), []);
   const edgeRevealHandlers = useReaderEdgeReveal({
     rootRef: appRootRef,
     enabled: hasTouch && isReaderRoute && !isHeaderVisible && !isNavigatorVisible,
     allowNavigator: !isIosDevice,
-    onRevealHeader: revealHeader,
     onRevealNavigator: revealNavigator,
   });
 
@@ -120,53 +251,17 @@ export function InnerApp() {
     }
   }, [isNavigatorVisible]);
 
-  const [headerHeight, setHeaderHeight] = useState(0);
-  useEffect(() => {
-    if (headerRef.current) {
-      setHeaderHeight(headerRef.current.getBoundingClientRect().height);
-    }
-  }, [isHeaderVisible]);
-
   const handleScroll = useCallback(
     (e: React.UIEvent<HTMLDivElement, UIEvent>) => {
       const scroller = e.currentTarget;
-      const y = scroller.scrollTop;
-      const maxScrollY = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
-      const previousY = lastScrollY.current;
-      const previousMaxScrollY = lastScrollMaxY.current;
       const restoreUntil = Number(scroller.dataset.readerRestoreUntil || 0);
-      if (restoreUntil > Date.now()) {
-        lastScrollY.current = y;
-        lastScrollMaxY.current = maxScrollY;
+      if (scroller.hasAttribute('data-reader-arrival') || restoreUntil > Date.now()) {
         return;
       }
 
       scheduleReaderScrollSave(scroller);
-      const nearBottomClamp =
-        !hasTouch &&
-        isReaderRoute &&
-        !isHeaderVisible &&
-        previousMaxScrollY > 0 &&
-        previousY >= previousMaxScrollY - 2 &&
-        maxScrollY < previousMaxScrollY &&
-        y >= maxScrollY - 2;
-
-      if (y > previousY) {
-        if (isReaderRoute) {
-          setIsHeaderVisible(false);
-          if (hasTouch) {
-            setIsNavigatorVisible(false);
-          }
-        }
-      } else if (y < previousY && !nearBottomClamp) {
-        if (!hasTouch) {
-          setIsHeaderVisible(true);
-        }
-      }
-      lastScrollY.current = y;
-      lastScrollMaxY.current = maxScrollY;
     },
-    [hasTouch, isHeaderVisible, isReaderRoute, scheduleReaderScrollSave]
+    [scheduleReaderScrollSave]
   );
 
   useEffect(() => {
@@ -202,6 +297,10 @@ export function InnerApp() {
     <div ref={appRootRef} className="w-full h-full" data-reader-reveal-surface="true" {...edgeRevealHandlers}>
       <WebsiteHeader
         isHeaderVisible={isHeaderVisible}
+        isReaderRoute={isMotionReaderRoute}
+        hiddenProgress={isMotionReaderRoute ? headerMotion.hiddenProgress : 0}
+        settling={isMotionReaderRoute && headerMotion.settling}
+        finishSettling={headerMotion.finishSettling}
         setNavigatorVisible={setIsNavigatorVisible}
         ref={headerRef}
       />
@@ -223,14 +322,33 @@ export function InnerApp() {
       )}
       <Box
         ref={scrollerRef}
+        tabIndex={isMotionReaderRoute ? -1 : undefined}
+        role={isMotionReaderRoute ? 'region' : undefined}
+        aria-label={isMotionReaderRoute ? 'Chapter reader' : undefined}
         sx={{
           paddingLeft: !hasTouch && isNavigatorVisible ? `${drawerWidth}px` : 0,
-          marginTop: isHeaderVisible ? 0 : `${hasTouch ? 0 : -headerHeight}px`,
-          transition: 'all 0.3s ease',
+          marginTop: isMotionReaderRoute ? 0 : isHeaderVisible ? 0 : `${hasTouch ? 0 : -headerHeight}px`,
+          height: isMotionReaderRoute ? '100vh' : undefined,
+          minHeight: isMotionReaderRoute ? '100vh' : undefined,
+          maxHeight: isMotionReaderRoute ? '100vh' : undefined,
+          transition: isMotionReaderRoute ? 'none' : 'all 0.3s ease',
+          // Header-spacer compensation is explicit; browser anchoring must not
+          // apply the same displacement a second time during direct tracking.
+          overflowAnchor: isMotionReaderRoute ? 'none' : undefined,
+          // Keep a clamped reading gesture with its actual scroll owner instead
+          // of chaining it into page pull-to-refresh/browser overscroll.
+          overscrollBehaviorY: isMotionReaderRoute ? 'none' : undefined,
         }}
-        className={`app-scroll-container duration-300 flex flex-col overflow-auto ${isHeaderVisible ? HEADER_VISIBLE_SCROLLER_CLASSES : 'max-h-[100vh] min-h-[100vh]'}`}
+        className={`app-scroll-container flex flex-col overflow-auto ${isMotionReaderRoute ? 'max-h-[100vh] min-h-[100vh]' : `${isHeaderVisible ? HEADER_VISIBLE_SCROLLER_CLASSES : 'max-h-[100vh] min-h-[100vh]'}`}`}
         onScroll={handleScroll}
       >
+        {isMotionReaderRoute && readerHeaderSpacerHeight > 0 ? (
+          <div
+            data-reader-header-spacer="true"
+            aria-hidden="true"
+            style={{ height: readerHeaderSpacerHeight, flex: '0 0 auto' }}
+          />
+        ) : null}
         <Suspense fallback={null}>
           <Routes>
             <Route path={ROUTE_PATHS.home} element={<Homepage />} />

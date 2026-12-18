@@ -6,6 +6,7 @@ import type { SourceType } from './constants';
 import { FullAppHarness } from './storybook/FullAppHarness';
 import { clearChapterMetadataCache } from './context/LibraryContext';
 import { getStorybookChapterManifest, getStorybookChapterSourceUrl } from './storybook/bookFixtures';
+import { installReaderModeFixture, readerModeChapters } from './storybook/readerModeFixture';
 
 type ChapterManifestEntry = {
   chapterId: string;
@@ -586,18 +587,72 @@ export const ContinueSecuredChapterAsLoggedInNonSupporter: Story = {
   },
 };
 
+// Scroll-behavior stories need scrollable prose, not the short whole-app fixture.
+// Wait for the loaded document; never append into a provisional iframe document.
+const prepareScrollBehaviorReader = async () => {
+  await waitFor(() => expect(document.querySelector('.app-scroll-container')).not.toBeNull());
+  const key = 'reader_scroll:WtDR';
+  const bookmark = window.localStorage.getItem(key);
+  const fetchImpl = window.fetch;
+  const historyState = window.history.state;
+  const selection = ['SELECTED_BOOK', 'WtDR_SELECTED_CHAPTER'].map((storageKey) => [storageKey, window.localStorage.getItem(storageKey)] as const);
+  window.localStorage.removeItem(key);
+  clearChapterMetadataCache();
+  const restoreFetch = installReaderModeFixture(fetchImpl.bind(window));
+  const cleanup = async () => {
+    try {
+      window.location.hash = '#/';
+      await waitFor(() => expect(document.querySelector('iframe[title="Embedded Content"]')).toBeNull());
+      await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    } finally {
+      restoreFetch();
+      window.fetch = fetchImpl;
+      clearChapterMetadataCache();
+      if (bookmark === null) window.localStorage.removeItem(key);
+      else window.localStorage.setItem(key, bookmark);
+      for (const [storageKey, value] of selection) {
+        if (value === null) window.localStorage.removeItem(storageKey);
+        else window.localStorage.setItem(storageKey, value);
+      }
+      window.history.replaceState(historyState, document.title, window.location.href);
+    }
+    expect(window.fetch).toBe(fetchImpl);
+    expect(window.localStorage.getItem(key)).toBe(bookmark);
+    expect(window.history.state).toEqual(historyState);
+    for (const [storageKey, value] of selection) expect(window.localStorage.getItem(storageKey)).toBe(value);
+  };
+  window.location.hash = `#/reader/WtDR/${readerModeChapters[0].chapterId}`;
+  try {
+    await waitFor(() => {
+      const frame = document.querySelector<HTMLIFrameElement>('iframe[title="Embedded Content"]');
+      const scroller = document.querySelector<HTMLElement>('.app-scroll-container');
+      expect(frame?.contentDocument?.querySelector('[data-reader-mode-chapter]')?.textContent).toBe(readerModeChapters[0].marker);
+      expect(Number.parseFloat(frame?.style.height ?? '0')).toBeGreaterThan(0);
+      expect(scroller?.hasAttribute('data-reader-arrival')).toBe(false);
+      expect(scroller?.hasAttribute('data-reader-restore-until')).toBe(false);
+      expect((scroller?.scrollHeight ?? 0) - (scroller?.clientHeight ?? 0)).toBeGreaterThan(500);
+    }, { timeout: 10000 });
+  } catch (error) {
+    await cleanup();
+    throw error;
+  }
+  return cleanup;
+};
+
 export const TouchNavigatorStartsVisible: Story = {
   name: '11. Touch navigator starts closed and has an accessible toggle',
   tags: ['navigator-touch-regression', 'navigator-touch-policy-regression', 'mobile-reader-g1'],
   args: {
     simulateTouch: true,
-    initialHash: getChapterHash(wtdrFirstChapter),
+    initialHash: '#/',
     storageState: {
       SELECTED_BOOK: 'WtDR',
       WtDR_SELECTED_CHAPTER: wtdrFirstChapter.chapterId,
     },
   },
   play: async ({ canvas, step, userEvent }) => {
+    const cleanup = await prepareScrollBehaviorReader();
+    try {
     await step('Fresh touch reader mount keeps the navigator closed so content is available', async () => {
       const navigatorFrame = await waitFor(() => {
         const frame = document.querySelector('iframe[title="External HTML"]') as HTMLIFrameElement | null;
@@ -660,6 +715,193 @@ export const TouchNavigatorStartsVisible: Story = {
         await waitFor(() => expect(document.querySelector('[data-reader-control="navigator"]')?.getAttribute('data-reader-control-open')).toBe('false'));
       });
     });
+    } finally {
+      await cleanup();
+    }
+  },
+};
+
+export const DesktopReaderWheelRecoversAtTheClampedTop: Story = {
+  name: '11a. Desktop reader wheel recovery qualifies at the clamped top',
+  tags: ['mobile-reader-g1', 'header-feedback-regression'],
+  args: {
+    simulateTouch: false,
+    initialHash: '#/',
+    storageState: {
+      SELECTED_BOOK: 'WtDR',
+      WtDR_SELECTED_CHAPTER: wtdrFirstChapter.chapterId,
+    },
+  },
+  play: async () => {
+    const cleanup = await prepareScrollBehaviorReader();
+    try {
+    const scroller = await waitFor(() => {
+      const element = document.querySelector<HTMLElement>('.app-scroll-container');
+      if (!element) throw new Error('The reader scroller was not rendered.');
+      return element;
+    });
+    await waitFor(() => expect(document.querySelector('[data-reader-control="navigator"]')?.getAttribute('data-reader-control-open')).toBe('true'));
+    scroller.scrollTop = 240;
+    fireEvent.scroll(scroller);
+    await waitFor(() => expect(document.querySelector('[data-reader-control="header"]')?.getAttribute('data-reader-control-open')).toBe('false'));
+    await waitFor(() => expect(scroller.dataset.readerHeaderAdjustTo).toBeUndefined());
+
+    // Simulate session restoration to the chapter top without treating the
+    // programmatic position change as upward user input.
+    scroller.dataset.readerRestoreUntil = String(Date.now() + 1000);
+    scroller.scrollTop = 0;
+    fireEvent.scroll(scroller);
+    delete scroller.dataset.readerRestoreUntil;
+    await waitFor(() => expect(scroller.scrollTop).toBe(0));
+    await waitFor(() => expect(document.querySelector('[data-reader-control="header"]')?.getAttribute('data-reader-control-open')).toBe('false'));
+
+    fireEvent.wheel(scroller, { deltaY: -40, deltaMode: 0 });
+    await waitFor(() => expect(document.querySelector('[data-reader-control="header"]')?.getAttribute('data-reader-control-open')).toBe('false'));
+    await new Promise((resolve) => window.setTimeout(resolve, 220));
+    fireEvent.wheel(scroller, { deltaY: -40, deltaMode: 0 });
+    await new Promise((resolve) => window.setTimeout(resolve, 220));
+    await waitFor(() => expect(document.querySelector('[data-reader-control="header"]')?.getAttribute('data-reader-control-open')).toBe('false'));
+    await waitFor(() => {
+      const header = document.querySelector<HTMLElement>('[data-reader-control="header"]');
+      if (!header) throw new Error('The reader header was not rendered.');
+      expect(-header.getBoundingClientRect().top).toBeGreaterThanOrEqual(header.getBoundingClientRect().height - 1);
+    });
+
+    // A downward wheel reversal clears the completed unqualified run.
+    fireEvent.wheel(scroller, { deltaY: 10, deltaMode: 0 });
+    fireEvent.wheel(scroller, { deltaY: -30, deltaMode: 0 });
+    fireEvent.wheel(scroller, { deltaY: -30, deltaMode: 0 });
+    await waitFor(() => expect(document.querySelector('[data-reader-control="header"]')?.getAttribute('data-reader-control-open')).toBe('false'));
+    const headerHeight = document.querySelector<HTMLElement>('[data-reader-control="header"]')?.getBoundingClientRect().height ?? 0;
+    fireEvent.wheel(scroller, { deltaY: -(headerHeight + 1), deltaMode: 0 });
+    await waitFor(() => expect(document.querySelector('[data-reader-control="header"]')?.getAttribute('data-reader-control-open')).toBe('true'));
+    await waitFor(() => expect(document.querySelector('[data-reader-control="navigator"]')?.getAttribute('data-reader-control-open')).toBe('true'));
+    } finally {
+      await cleanup();
+    }
+  },
+};
+
+export const DesktopReaderScrollLinksWithoutWheelInput: Story = {
+  name: '11b. Desktop reader header follows slow and fast scroll deltas without wheel input',
+  tags: ['header-feedback-regression'],
+  args: {
+    simulateTouch: false,
+    initialHash: '#/',
+    storageState: {
+      SELECTED_BOOK: 'WtDR',
+      WtDR_SELECTED_CHAPTER: wtdrFirstChapter.chapterId,
+    },
+  },
+  play: async () => {
+    const cleanup = await prepareScrollBehaviorReader();
+    let disposeModeledAutoscroll = () => {};
+    try {
+      const scroller = await waitFor(() => {
+        const element = document.querySelector<HTMLElement>('.app-scroll-container');
+        if (!element) throw new Error('The desktop reader scroller was not rendered.');
+        return element;
+      });
+      const header = document.querySelector<HTMLElement>('[data-reader-control="header"]');
+      const frame = document.querySelector<HTMLIFrameElement>('iframe[title="Embedded Content"]');
+      if (!header || !frame) throw new Error('The desktop reader header or chapter frame was not rendered.');
+      await waitFor(() => expect(header.dataset.readerControlOpen).toBe('true'));
+      await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+      await waitFor(() => {
+        expect(scroller.scrollHeight).toBeGreaterThan(scroller.clientHeight);
+        expect(scroller.hasAttribute('data-reader-arrival')).toBe(false);
+        expect(scroller.hasAttribute('data-reader-restore-until')).toBe(false);
+        expect(scroller.dataset.readerHeaderAdjustTo).toBeUndefined();
+      });
+
+      // Canonicalize layout/restoration before modeling autoscroll. The marker
+      // prevents the setup position change from becoming reader intent.
+      scroller.dataset.readerRestoreUntil = String(Date.now() + 1000);
+      scroller.scrollTop = 0;
+      fireEvent.scroll(scroller);
+      delete scroller.dataset.readerRestoreUntil;
+      await waitFor(() => {
+        expect(scroller.scrollTop).toBe(0);
+        expect(header.dataset.readerControlOpen).toBe('true');
+        expect(-header.getBoundingClientRect().top).toBeCloseTo(0, 0);
+      });
+
+      const height = header.getBoundingClientRect().height;
+      // scrollTop assignments emit separate native scrollend events, unlike a
+      // held middle-button autoscroll run. Model only that completion boundary;
+      // all distances and painted positions below still use the actual scroller.
+      const ignoreAssignmentCompletion = (event: Event) => {
+        if (event.isTrusted) event.stopImmediatePropagation();
+      };
+      scroller.addEventListener('scrollend', ignoreAssignmentCompletion, true);
+      disposeModeledAutoscroll = () => scroller.removeEventListener('scrollend', ignoreAssignmentCompletion, true);
+      const scrollerBounds = scroller.getBoundingClientRect();
+      let previousFrameTop = frame.getBoundingClientRect().top;
+      let totalDownwardInput = 0;
+      while (totalDownwardInput < height - 2) {
+        const delta = Math.min(12, height - 2 - totalDownwardInput);
+        scroller.scrollTop += delta;
+        fireEvent.scroll(scroller);
+        totalDownwardInput += delta;
+        await waitFor(() => expect(-header.getBoundingClientRect().top).toBeCloseTo(totalDownwardInput, 0));
+        await waitFor(() => expect(scroller.dataset.readerHeaderAdjustTo).toBeUndefined());
+        const frameTop = frame.getBoundingClientRect().top;
+        expect(frameTop - previousFrameTop).toBeCloseTo(-delta, 0);
+        expect(scroller.getBoundingClientRect().top).toBe(scrollerBounds.top);
+        expect(scroller.getBoundingClientRect().height).toBe(scrollerBounds.height);
+        previousFrameTop = frameTop;
+      }
+
+      // Continue through the endpoint while the scroller stays fixed. Removing
+      // the startup spacer compensates the content position rather than moving
+      // the reader box or leaving a desktop-only binary jump.
+      scroller.scrollTop += 12;
+      fireEvent.scroll(scroller);
+      totalDownwardInput += 12;
+      await waitFor(() => expect(-header.getBoundingClientRect().top).toBeGreaterThanOrEqual(height - 1));
+      await waitFor(() => expect(header.dataset.readerControlOpen).toBe('false'));
+      await waitFor(() => expect(scroller.dataset.readerHeaderAdjustTo).toBeUndefined());
+      expect(scroller.getBoundingClientRect().top).toBe(scrollerBounds.top);
+      expect(scroller.getBoundingClientRect().height).toBe(scrollerBounds.height);
+
+      // Move well beyond the top, then model slow middle-button-style
+      // autoscrolling as successive real scroll-position changes with no wheel
+      // events. The first 45px remain below the dead zone; only excess travel
+      // paints the header, and the final fast delta remains directly linked.
+      scroller.scrollTop += 700;
+      fireEvent.scroll(scroller);
+      await waitFor(() => expect(scroller.dataset.readerHeaderAdjustTo).toBeUndefined());
+      let upwardInput = 0;
+      for (const delta of [15, 15, 15]) {
+        scroller.scrollTop -= delta;
+        fireEvent.scroll(scroller);
+        upwardInput += delta;
+        await new Promise((resolve) => window.setTimeout(resolve, 35));
+        expect(upwardInput).toBeLessThan(60);
+        expect(header.dataset.readerControlOpen).toBe('false');
+        expect(-header.getBoundingClientRect().top).toBeGreaterThanOrEqual(height - 1);
+      }
+
+      scroller.scrollTop -= 30;
+      fireEvent.scroll(scroller);
+      upwardInput += 30;
+      await waitFor(() => expect(-header.getBoundingClientRect().top).toBeCloseTo(height - (upwardInput - 60), 0));
+      await waitFor(() => expect(scroller.dataset.readerHeaderAdjustTo).toBeUndefined());
+
+      // One quick downward position update is also directly linked to the
+      // header; the direct-delta path does not depend on wheel events.
+      scroller.scrollTop += 8;
+      fireEvent.scroll(scroller);
+      await waitFor(() => expect(-header.getBoundingClientRect().top).toBeCloseTo(height - (upwardInput - 60) + 8, 0));
+      expect(scroller.getBoundingClientRect().top).toBe(scrollerBounds.top);
+      expect(scroller.getBoundingClientRect().height).toBe(scrollerBounds.height);
+      fireEvent(scroller, new Event('scrollend'));
+      await waitFor(() => expect(header.dataset.readerSettling).toBe('false'));
+      await waitFor(() => expect(-header.getBoundingClientRect().top).toBeGreaterThanOrEqual(height - 1));
+    } finally {
+      disposeModeledAutoscroll();
+      await cleanup();
+    }
   },
 };
 
@@ -935,7 +1177,7 @@ export const ReaderAndNavigatorSettingsUpdateWithoutReload: Story = {
 
 export const IOSNavigatorUsesToggleAndLeavesEdgeSwipeForBrowser: Story = {
   name: '19. Simulated iOS navigator opens by toggle, not edge swipe',
-  tags: ['navigator-ios-policy-regression'],
+  tags: ['navigator-ios-policy-regression', 'header-compatibility-regression'],
   args: {
     simulateTouch: true,
     simulateIOS: true,
@@ -943,20 +1185,37 @@ export const IOSNavigatorUsesToggleAndLeavesEdgeSwipeForBrowser: Story = {
     storageState: { SELECTED_BOOK: 'WtDR', WtDR_SELECTED_CHAPTER: wtdrFirstChapter.chapterId },
   },
   play: async ({ canvas, step, userEvent }) => {
-    await step('The simulated iOS drawer has no swipe-open area', async () => {
-      await waitFor(() => expect(document.querySelector('iframe[title="External HTML"]')).toBeVisible());
+    await step('The simulated iOS navigator starts closed and has no swipe-open area', async () => {
+      await waitFor(() => {
+        expect(document.querySelector('iframe[title="External HTML"]')).not.toBeVisible();
+        expect(document.querySelector('[data-reader-control="navigator"]')?.getAttribute('data-reader-control-open')).toBe('false');
+      });
       expect(document.querySelector('.PrivateSwipeArea-root')).toBeNull();
     });
 
-    await step('The visible header toggle still closes and reopens the navigator', async () => {
+    await step('The accessible header toggle deliberately opens, closes, and reopens the navigator', async () => {
+      const toggle = await canvas.findByRole('button', { name: 'Toggle chapter navigator' });
+      await userEvent.click(toggle);
+      await waitFor(() => {
+        expect(document.querySelector('iframe[title="External HTML"]')).toBeVisible();
+        expect(document.querySelector('[data-reader-control="navigator"]')?.getAttribute('data-reader-control-open')).toBe('true');
+      });
+      expect(document.querySelector('.PrivateSwipeArea-root')).toBeNull();
+
       const backdrop = document.querySelector('.MuiBackdrop-root');
       if (!(backdrop instanceof HTMLElement)) {
         throw new Error('Expected the temporary navigator backdrop.');
       }
       await userEvent.click(backdrop);
-      await waitFor(() => expect(document.querySelector('iframe[title="External HTML"]')).not.toBeVisible());
-      await userEvent.click(await canvas.findByRole('button', { name: 'Toggle chapter navigator' }));
-      await waitFor(() => expect(document.querySelector('iframe[title="External HTML"]')).toBeVisible());
+      await waitFor(() => {
+        expect(document.querySelector('iframe[title="External HTML"]')).not.toBeVisible();
+        expect(document.querySelector('[data-reader-control="navigator"]')?.getAttribute('data-reader-control-open')).toBe('false');
+      });
+      await userEvent.click(toggle);
+      await waitFor(() => {
+        expect(document.querySelector('iframe[title="External HTML"]')).toBeVisible();
+        expect(document.querySelector('[data-reader-control="navigator"]')?.getAttribute('data-reader-control-open')).toBe('true');
+      });
     });
   },
 };

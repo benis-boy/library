@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { expect, waitFor, within } from 'storybook/test';
+import { expect, fireEvent, waitFor, within } from 'storybook/test';
 import './index.css';
 import type { CommentNotification } from './comments/comments-api';
 import type { Comment, CommentId, PageLocationId, Thread, ThreadLocationId } from './comments/dataModel';
@@ -8,7 +8,7 @@ import { createParagraphLocation, type Paragraph } from './comments/paragraph-co
 import type { SourceType } from './constants';
 import { FullAppHarness } from './storybook/FullAppHarness';
 import type { MockCommentsApiState } from './storybook/commentsApiMock';
-import { getStorybookChapterSourceUrl, storybookBookFixtures } from './storybook/bookFixtures';
+import { getStorybookFixtureChapter, storybookBookFixtures } from './storybook/bookFixtures';
 
 type ChapterManifestEntry = {
   chapterId: string;
@@ -26,7 +26,6 @@ type StoryChapter = {
   book: SourceType;
   chapterId: string;
   chapterPath: string;
-  sourceFileUrl: string;
 };
 
 const TEST_SIGNED_USER = 'storybook-signed-user';
@@ -49,7 +48,6 @@ const getStoryChapter = (book: 'PSSJ' | 'SoWB', index: number): StoryChapter => 
     book,
     chapterId: entry.chapterId,
     chapterPath: entry.chapter,
-    sourceFileUrl: getStorybookChapterSourceUrl(book, entry.chapter),
   };
 };
 
@@ -78,15 +76,22 @@ const createThread = (locationId: ThreadLocationId, rootCommentId: CommentId, co
 });
 
 const createParagraphLocationForIndex = async (chapter: StoryChapter, paragraphIndex: number) => {
-  const response = await fetch(chapter.sourceFileUrl);
-  if (!response.ok) {
-    throw new Error(`Could not load chapter fixture: ${chapter.sourceFileUrl}`);
+  if (!chapter.chapterPath.startsWith(`${chapter.book}/`)) {
+    throw new Error(`Unexpected Storybook chapter fixture path for ${chapter.book}: ${chapter.chapterPath}`);
   }
 
-  const documentFragment = new DOMParser().parseFromString(await response.text(), 'text/html');
+  const fixture = getStorybookFixtureChapter(chapter.book, chapter.chapterPath);
+  if (!fixture) {
+    throw new Error(`Could not find canonical Storybook chapter fixture: ${chapter.book}/${chapter.chapterPath}`);
+  }
+
+  const documentFragment = new DOMParser().parseFromString(fixture.html, 'text/html');
   const paragraphs: Paragraph[] = Array.from(documentFragment.querySelectorAll('p')).map((paragraph) => ({
     content: paragraph.textContent?.trim() ?? '',
   }));
+  if (paragraphIndex < 0 || paragraphIndex >= paragraphs.length) {
+    throw new Error(`Paragraph index ${paragraphIndex} is outside the canonical fixture for ${chapter.book}/${chapter.chapterPath}`);
+  }
 
   return createParagraphLocation(chapter.book, chapter.chapterId, paragraphs, paragraphIndex);
 };
@@ -304,16 +309,32 @@ const getCommentCard = async (commentId: CommentId, root: ParentNode = document)
 };
 
 const openNotifications = async (canvas: ReturnType<typeof within>, userEvent: StoryContextUserEvent) => {
-  const visibleBell = await canvas.findByRole('button', { name: 'Open reply notifications' }).catch(() => null);
-  if (visibleBell) {
-    await userEvent.click(visibleBell);
-  } else {
-    const bell = document.getElementById('notification-bell');
-    if (!(bell instanceof HTMLButtonElement)) {
-      throw new Error('Notification bell was not rendered.');
+  const header = document.querySelector<HTMLElement>('[data-reader-control="header"]');
+  if (!header) throw new Error('Reader header was not rendered before opening notifications.');
+  if (header.dataset.readerControlOpen !== 'true') {
+    const scroller = document.querySelector<HTMLElement>('.app-scroll-container');
+    if (!scroller) throw new Error('Reader scroller was not rendered before recovering the notification control.');
+    const startingTop = scroller.scrollTop;
+    const qualifyingDistance = 60 + header.getBoundingClientRect().height;
+    if (startingTop > 0) {
+      const targetTop = Math.max(0, startingTop - qualifyingDistance);
+      scroller.scrollTop = targetTop;
+      fireEvent.scroll(scroller);
+      expect(scroller.scrollTop).toBeLessThan(startingTop);
     }
-    bell.click();
+    // At the clamped top, a wheel fallback is only needed if actual upward
+    // scroller displacement did not make the header usable. Never bypass inert.
+    if (header.dataset.readerControlOpen !== 'true' && scroller.scrollTop <= 1) {
+      fireEvent.wheel(scroller, { deltaY: -80, deltaMode: 0 });
+    }
   }
+  await waitFor(() => {
+    expect(header.dataset.readerControlOpen).toBe('true');
+    expect(header.inert).toBe(false);
+    expect(header.getAttribute('aria-hidden')).toBe('false');
+    expect(header.dataset.readerSettling).toBe('false');
+  }, { timeout: 5000 });
+  await userEvent.click(await canvas.findByRole('button', { name: 'Open reply notifications' }));
   const bodyScope = within(document.body);
   await waitFor(async () => {
     await expect(await bodyScope.findByText('Comment Notifications')).toBeVisible();
@@ -446,6 +467,7 @@ export const InfiniteScrollLoadsEveryNotification: Story = {
 
 export const GoToThreadHighlightsChapterCommentTargets: Story = {
   name: '2. Go to thread highlights chapter comments',
+  tags: ['header-compatibility-regression'],
   args: {
     commentsApiMockState: createChapterTargetState(),
   },
@@ -473,6 +495,7 @@ export const GoToThreadHighlightsChapterCommentTargets: Story = {
 
 export const ParagraphGoToThreadOpensParagraphModal: Story = {
   name: '3. Paragraph Go to thread opens paragraph modal',
+  tags: ['header-compatibility-regression'],
   loaders: [async () => ({ commentsApiMockState: await createParagraphTargetState() })],
   render: (args, { loaded }) => <FullAppHarness {...args} commentsApiMockState={loaded.commentsApiMockState as MockCommentsApiState} />,
   play: async ({ canvas, step, userEvent }) => {
@@ -483,6 +506,43 @@ export const ParagraphGoToThreadOpensParagraphModal: Story = {
       await expectParagraphModalOpen();
       await expectCommentHighlighted('paragraph-reply');
     });
+  },
+};
+
+export const NotificationBellRecoversAfterDeepReaderPosition: Story = {
+  name: 'Header compatibility. Notification control recovers from a deep reader position',
+  tags: ['header-compatibility-regression'],
+  args: {
+    commentsApiMockState: createChapterTargetState(),
+  },
+  play: async ({ canvas, userEvent }) => {
+    await openNotifications(canvas, userEvent);
+    await clickNotificationGoToThread('deep-reply-target-notification', 'deep-3', userEvent);
+    await waitForReaderHash(getReaderHash(pssjFirstChapter));
+    await expectCommentHighlighted('deep-3');
+
+    const scroller = await waitFor(() => {
+      const element = document.querySelector<HTMLElement>('.app-scroll-container');
+      if (!element) throw new Error('Reader scroller was not rendered after the deep-thread jump.');
+      return element;
+    });
+    const header = document.querySelector<HTMLElement>('[data-reader-control="header"]');
+    if (!header) throw new Error('Reader header was not rendered after the deep-thread jump.');
+    await waitFor(() => {
+      expect(scroller.scrollTop).toBeGreaterThan(0);
+      expect(header.dataset.readerControlOpen).toBe('false');
+    });
+    const hiddenAtNonzeroTop = scroller.scrollTop;
+    if (hiddenAtNonzeroTop <= 0) {
+      throw new Error(`The deep-thread navigation must leave the reader below top with the header hidden: actual=${hiddenAtNonzeroTop}`);
+    }
+
+    // This deliberately enters the shared helper at the counterexample state:
+    // a closed header at a nonzero reader position, not at the top boundary.
+    await openNotifications(canvas, userEvent);
+    expect(header.dataset.readerControlOpen).toBe('true');
+    expect(header.inert).toBe(false);
+    await expect(await within(document.body).findByText('Comment Notifications')).toBeVisible();
   },
 };
 
@@ -527,7 +587,7 @@ export const GoToThreadLoadsAnotherPage: Story = {
 
 export const GoToThreadAfterWritingParagraphComment: Story = {
   name: '7. Go to thread works after writing a paragraph comment',
-  tags: ['notification-paragraph-load-race-regression'],
+  tags: ['notification-paragraph-load-race-regression', 'header-compatibility-regression'],
   loaders: [async () => ({ commentsApiMockState: await createMixedJumpState() })],
   render: (args, { loaded }) => <FullAppHarness {...args} commentsApiMockState={loaded.commentsApiMockState as MockCommentsApiState} />,
   play: async ({ canvas, step, userEvent }) => {
