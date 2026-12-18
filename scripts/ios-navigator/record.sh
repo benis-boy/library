@@ -20,7 +20,6 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT TERM
 { echo "$GITHUB_SHA $runtime iPhone-16"; xcodebuild -version; } | tee "$EVIDENCE/environment.txt"
-xcrun simctl boot "$UDID"
-xcrun simctl bootstatus "$UDID" -b
-echo '::notice title=Simulator::iPhone 16 boot completed'
+# Appium owns the cold boot. Don't boot once here and then relaunch via Simulator.app.
+echo "::notice title=Simulator::Created iPhone 16 on $runtime for headless XCUITest"
 python3 "$ROOT/scripts/ios-navigator/probe.py"

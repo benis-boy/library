@@ -195,8 +195,11 @@ def main():
         Thread(target=http.serve_forever, daemon=True).start()
         caps = {'platformName': 'iOS', 'browserName': 'Safari', 'appium:automationName': 'XCUITest',
                 'appium:udid': udid, 'appium:deviceName': 'iPhone 16', 'appium:newCommandTimeout': 90,
+                'appium:isHeadless': True, 'appium:simulatorStartupTimeout': 300_000,
+                'appium:wdaLaunchTimeout': 120_000,
                 'appium:safariInitialUrl': f'http://127.0.0.1:{http.server_port}/A'}
-        session = '/session/' + request('/session', {'capabilities': {'alwaysMatch': caps}})['sessionId']
+        # Session creation includes cold boot and building/starting WebDriverAgent.
+        session = '/session/' + request('/session', {'capabilities': {'alwaysMatch': caps}}, timeout=510)['sessionId']
         print('::notice title=Safari::Session established', flush=True)
         try:
             movie = evidence / 'safari.mp4'

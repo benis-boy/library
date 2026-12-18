@@ -32,7 +32,7 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/driver" appium@3.9.1 --no-audit --no-fund
           "$RUNNER_TEMP/driver/node_modules/.bin/appium" driver install xcuitest@10.43.1
       - name: Capture control and reader in iPhone Safari
-        timeout-minutes: 12
+        timeout-minutes: 16
         run: bash scripts/ios-navigator/record.sh
       - name: Save visual evidence even if the control failed
         if: always()
