@@ -12,6 +12,9 @@ permissions:
     resource: "*"
     effect: deny
   - action: skill
+    resource: ios-safari-simulation
+    effect: allow
+  - action: skill
     resource: playwright-cli
     effect: allow
   - action: skill

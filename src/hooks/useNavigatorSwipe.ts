@@ -1,21 +1,23 @@
 import { useEffect } from 'react';
 
-const EDGE_GUTTER = 48;
 const OPEN_DISTANCE = 80;
 const CLOSE_DISTANCE = 44;
+const IOS_HISTORY_EDGE = 20;
 
 // Observe rather than cancel panning. A canceled contact (including OS takeover)
 // never commits. The modal stays over the prose until the closing finger lifts.
-export function useNavigatorSwipe({ rootRef, enabled, open, setOpen, allowLeftEdge }: {
+export function useNavigatorSwipe({ rootRef, enabled, open, setOpen }: {
   rootRef: React.RefObject<HTMLDivElement | null>;
   enabled: boolean;
-  allowLeftEdge: boolean;
   open: boolean;
   setOpen: (open: boolean) => void;
 }) {
   useEffect(() => {
     const root = rootRef.current;
     if (!enabled || !root) return;
+    // iPadOS can request the desktop site and identify as a Mac.
+    const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
+      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
     const listen = (surface: HTMLElement | Document, frame?: HTMLIFrameElement) => {
       let start: { id: number; x: number; y: number; lastX: number; lastY: number } | undefined;
@@ -33,7 +35,9 @@ export function useNavigatorSwipe({ rootRef, enabled, open, setOpen, allowLeftEd
         if (!open && !frame && target !== root && !target.closest?.('.app-scroll-container')) return;
         const touch = event.touches[0];
         const { x, y } = point(touch);
-        if (x < (allowLeftEdge ? 0 : EDGE_GUTTER) || x > innerWidth - EDGE_GUTTER || y < 48 || y > innerHeight - 32) return;
+        // Only the initial viewport position matters. Leave closing gestures alone.
+        if (!open && ios && (x < IOS_HISTORY_EDGE || innerWidth - x < IOS_HISTORY_EDGE)) return;
+        if (y < 48 || y > innerHeight - 32) return;
         start = { id: touch.identifier, x, y, lastX: x, lastY: y };
       };
       const track = (event: TouchEvent) => {
@@ -94,5 +98,5 @@ export function useNavigatorSwipe({ rootRef, enabled, open, setOpen, allowLeftEd
       detachFrame?.();
       detachRoot();
     };
-  }, [allowLeftEdge, enabled, open, rootRef, setOpen]);
+  }, [enabled, open, rootRef, setOpen]);
 }

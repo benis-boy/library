@@ -1183,7 +1183,7 @@ export const ReaderAndNavigatorSettingsUpdateWithoutReload: Story = {
 };
 
 export const IOSNavigatorUsesToggleAndLeavesEdgeSwipeForBrowser: Story = {
-  name: '19. Simulated iOS navigator opens by toggle, not edge swipe',
+  name: '19. Simulated iOS navigator opens by toggle without a dedicated swipe area',
   tags: ['navigator-ios-policy-regression', 'header-compatibility-regression'],
   args: {
     commentsApiMockState: { notificationsBySignedUser: {}, threadsByLocationKey: {} },

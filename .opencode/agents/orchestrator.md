@@ -21,6 +21,9 @@ permissions:
     resource: "*"
     effect: deny
   - action: skill
+    resource: ios-safari-simulation
+    effect: allow
+  - action: skill
     resource: goals
     effect: allow
   - action: skill

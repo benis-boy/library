@@ -1523,11 +1523,9 @@ export const NavigatorGestureRemainsIndependentOfHeaderRecovery: Story = {
         await expectControls(false, false);
       });
 
-      await step('The edge stays native; a deliberate inset gesture opens only the navigator', async () => {
+      await step('A deliberate edge swipe opens only the navigator', async () => {
         const surface = await findRevealSurface('navigator');
         await dispatchTouchGesture(surface, { x: 2, y: 280 }, { x: 242, y: 280 });
-        await expectControls(false, false);
-        await dispatchTouchGesture(surface, { x: 80, y: 280 }, { x: 242, y: 280 });
         await expectControlOpen('navigator');
         expect(getControl('header').dataset.readerControlOpen).toBe('false');
         const backdrop = document.querySelector<HTMLElement>('.MuiBackdrop-root');
