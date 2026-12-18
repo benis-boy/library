@@ -68,7 +68,8 @@ class Preview(SimpleHTTPRequestHandler):
 
 if __name__ == '__main__':
     root = str(Path('dist').resolve())
-    with ThreadingHTTPServer(('127.0.0.1', 0), lambda *args: Preview(*args, directory=root)) as server:
+    # Each matrix job has its own VM. Bind exclusively or fail before XCTest.
+    with ThreadingHTTPServer(('127.0.0.1', 48129), lambda *args: Preview(*args, directory=root)) as server:
         server.reader = sys.argv[1] == 'Reader'
         Path(sys.argv[2]).write_text(f'http://127.0.0.1:{server.server_port}/A')
         server.serve_forever()

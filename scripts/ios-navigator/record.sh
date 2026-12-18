@@ -81,19 +81,15 @@ python3 -c 'import os,signal,sys; signal.signal(signal.SIGINT,signal.SIG_DFL); o
 movie=$!
 sleep 2
 kill -0 "$movie"
-phase=Safari
-xcrun simctl openurl "$phone" "$url"
 phase=XCUITest
+# Xcode runs once by default. -test-iterations accepts only counts above one.
 xcodebuild "${common[@]}" test-without-building -only-testing:"Probe/SafariTests/test$mode" \
-  -test-iterations 1 -resultBundlePath "$out/Probe.xcresult" 2>&1 | tee -a "$log"
+  -resultBundlePath "$out/Probe.xcresult" 2>&1 | tee -a "$log"
+kill -0 "$movie"
+stop_video
 phase=test-result
 xcrun xcresulttool get test-results summary --path "$out/Probe.xcresult" > "$out/summary.json"
 python3 -c 'import json, sys; s=json.load(open(sys.argv[1])); sys.exit(0 if s["passedTests"] == s["totalTestCount"] == 1 else 1)' "$out/summary.json"
-phase=end-marker
-kill -0 "$movie"
-xcrun simctl openurl "$phone" "${url%/A}/done"
-sleep 5
-stop_video
 if [[ $mode == Reader ]]; then
   phase=reader-evidence
   grep '^PROBE:' "$out/preview.log" | tee -a "$log"

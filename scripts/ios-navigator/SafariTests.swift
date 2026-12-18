@@ -4,6 +4,7 @@ import XCTest
 @MainActor
 final class SafariTests: XCTestCase {
     private let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
+    private let preview = URL(string: "http://127.0.0.1:48129/")!
 
     private func snapshot(_ name: String) {
         let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
@@ -40,11 +41,17 @@ final class SafariTests: XCTestCase {
 
     private func start() {
         continueAfterFailure = false
-        safari.activate()
+        safari.open(preview.appendingPathComponent("A"))
         XCTAssertTrue(safari.wait(for: .runningForeground, timeout: 30))
         let link = safari.links["Show orange page"].firstMatch
         require(link, "blue control")
         snapshot("blue")
+    }
+
+    private func finish() {
+        safari.open(preview.appendingPathComponent("done"))
+        require(safari.links["End of capture"].firstMatch, "end marker")
+        snapshot("green")
     }
 
     func testControl() {
@@ -60,6 +67,7 @@ final class SafariTests: XCTestCase {
         require(blue, "blue after Back")
         drag("forward", right: false)
         require(orange, "orange after Forward")
+        finish()
         print("PROBE: completed Control")
     }
 
@@ -101,6 +109,7 @@ final class SafariTests: XCTestCase {
         if !close.exists { toggle.tap() }
         require(close, "navigator for full Forward")
         drag("reader-forward", right: false)
+        finish()
         print("PROBE: completed Reader")
     }
 }
