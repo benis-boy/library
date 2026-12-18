@@ -45,6 +45,10 @@ final class SafariTests: XCTestCase {
 
     private func start() {
         continueAfterFailure = false
+        // On a fresh simulator, open(_:) can address Safari before it has a PID.
+        // Start Safari before opening the first page, while there is no history to disturb.
+        safari.launch()
+        XCTAssertTrue(safari.wait(for: .runningForeground, timeout: 30), "Safari must launch before opening the first control URL")
         safari.open(preview.appendingPathComponent("A"))
         XCTAssertTrue(safari.wait(for: .runningForeground, timeout: 30))
         let link = safari.links["Show orange page"].firstMatch
