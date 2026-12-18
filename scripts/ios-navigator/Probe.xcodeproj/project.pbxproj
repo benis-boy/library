@@ -1,0 +1,62 @@
+// !$*UTF8*$!
+{
+  archiveVersion = 1;
+  classes = {};
+  objectVersion = 56;
+  objects = {
+    111111111111111111111111 = {
+      isa = PBXProject;
+      buildConfigurationList = 222222222222222222222222;
+      compatibilityVersion = "Xcode 14.0";
+      developmentRegion = en;
+      knownRegions = (en, Base);
+      mainGroup = 333333333333333333333333;
+      productRefGroup = 444444444444444444444444;
+      projectDirPath = "";
+      targets = (555555555555555555555555);
+    };
+    222222222222222222222222 = {isa = XCConfigurationList; buildConfigurations = (666666666666666666666666); defaultConfigurationName = Debug; };
+    333333333333333333333333 = {isa = PBXGroup; children = (777777777777777777777777, 444444444444444444444444); sourceTree = "<group>"; };
+    444444444444444444444444 = {isa = PBXGroup; children = (888888888888888888888888); name = Products; sourceTree = "<group>"; };
+    555555555555555555555555 = {
+      isa = PBXNativeTarget;
+      buildConfigurationList = 999999999999999999999999;
+      buildPhases = (AAAAAAAAAAAAAAAAAAAAAAAA, BBBBBBBBBBBBBBBBBBBBBBBB);
+      buildRules = ();
+      dependencies = ();
+      name = Probe;
+      productName = Probe;
+      productReference = 888888888888888888888888;
+      productType = "com.apple.product-type.bundle.ui-testing";
+    };
+    666666666666666666666666 = {
+      isa = XCBuildConfiguration;
+      buildSettings = {
+        SDKROOT = iphoneos;
+        IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+        SWIFT_VERSION = 5.0;
+        SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+        CLANG_ENABLE_MODULES = YES;
+        ONLY_ACTIVE_ARCH = YES;
+      };
+      name = Debug;
+    };
+    777777777777777777777777 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SafariTests.swift; sourceTree = "<group>"; };
+    888888888888888888888888 = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; path = Probe.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+    999999999999999999999999 = {isa = XCConfigurationList; buildConfigurations = (CCCCCCCCCCCCCCCCCCCCCCCC); defaultConfigurationName = Debug; };
+    AAAAAAAAAAAAAAAAAAAAAAAA = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (DDDDDDDDDDDDDDDDDDDDDDDD); runOnlyForDeploymentPostprocessing = 0; };
+    BBBBBBBBBBBBBBBBBBBBBBBB = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+    CCCCCCCCCCCCCCCCCCCCCCCC = {
+      isa = XCBuildConfiguration;
+      buildSettings = {
+        GENERATE_INFOPLIST_FILE = YES;
+        PRODUCT_BUNDLE_IDENTIFIER = org.example.SafariNavigatorProbe;
+        PRODUCT_NAME = "$(TARGET_NAME)";
+        TARGETED_DEVICE_FAMILY = 1;
+      };
+      name = Debug;
+    };
+    DDDDDDDDDDDDDDDDDDDDDDDD = {isa = PBXBuildFile; fileRef = 777777777777777777777777; };
+  };
+  rootObject = 111111111111111111111111;
+}

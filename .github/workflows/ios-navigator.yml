@@ -1,44 +1,56 @@
-name: Record Safari navigator conflict
-
-# A diagnostic branch can run this without installing a workflow on the default branch.
+name: Native Safari navigator
 on:
   push:
     branches: [diagnostics/ios-navigator]
-  workflow_dispatch:
 
 permissions:
   contents: read
 
+env:
+  DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+
 jobs:
-  record:
+  control:
+    if: github.event.repository.private == false
+    runs-on: macos-15
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        sample: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Require a visible preview and native Back and Forward
+        timeout-minutes: 21
+        run: bash scripts/ios-navigator/record.sh Control
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: control-${{ matrix.sample }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/evidence/
+          retention-days: 3
+          if-no-files-found: error
+
+  reader:
+    needs: control
     runs-on: macos-15
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: 22
-      - name: Build the checked-out reader
-        run: |
-          npm ci --no-audit --no-fund
-          npm run build
-      - name: Install isolated native gesture driver
-        run: |
-          export APPIUM_HOME="$RUNNER_TEMP/appium-home"
-          echo "APPIUM_HOME=$APPIUM_HOME" >> "$GITHUB_ENV"
-          cd "$RUNNER_TEMP"
-          npm install --prefix "$RUNNER_TEMP/driver" appium@3.9.1 --no-audit --no-fund
-          "$RUNNER_TEMP/driver/node_modules/.bin/appium" driver install xcuitest@10.43.1
-      - name: Capture control and reader in iPhone Safari
-        timeout-minutes: 16
-        run: bash scripts/ios-navigator/record.sh
-      - name: Save visual evidence even if the control failed
+      - name: Build production reader and record native gestures
+        timeout-minutes: 21
+        run: bash scripts/ios-navigator/record.sh Reader
+      - uses: actions/upload-artifact@v6
         if: always()
-        uses: actions/upload-artifact@v4
         with:
-          name: safari-navigator-${{ github.sha }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/safari-evidence/
+          name: reader-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/evidence/
           retention-days: 3
-          if-no-files-found: warn
+          if-no-files-found: error
