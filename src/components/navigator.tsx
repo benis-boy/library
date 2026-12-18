@@ -1,4 +1,4 @@
-import { SwipeableDrawer, useMediaQuery, useTheme } from '@mui/material';
+import { Drawer, useMediaQuery, useTheme } from '@mui/material';
 import { Fragment, useCallback, useContext, useEffect, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { getBookNavigationHtmlPath } from '../cacheVersioning';
@@ -146,7 +146,7 @@ export const Navigator = ({
 
   if (!lContext) return <Fragment />;
   return (
-    <SwipeableDrawer
+    <Drawer
       ref={ref}
       data-reader-control="navigator"
       data-reader-control-open={open ? 'true' : 'false'}
@@ -169,14 +169,18 @@ export const Navigator = ({
       }}
       variant={hasTouch || !isLargeScreen ? 'temporary' : 'persistent'}
       anchor="left"
-      disableSwipeToOpen
-      disableDiscovery
+      ModalProps={{ keepMounted: true }}
+      slotProps={{ backdrop: { sx: { touchAction: 'none' } } }}
       open={open}
       onClose={() => setOpen(false)}
-      onOpen={() => setOpen(true)}
-      swipeAreaWidth={60}
     >
       <div className={`flex h-full min-h-0 flex-1 flex-col transition-all duration-300 ${isHeaderVisible ? HEADER_VISIBLE_TOP_PADDING_CLASSES : ''} pl-4`}>
+        {hasTouch && (
+          <div className="flex items-center justify-between pr-2">
+            <span className="font-semibold">Chapters</span>
+            <button type="button" aria-label="Close chapter navigator" className="h-11 w-11 text-2xl" onClick={() => setOpen(false)}>×</button>
+          </div>
+        )}
         <iframe
           ref={iframeRef}
           onLoad={applyFrameSettings}
@@ -185,7 +189,7 @@ export const Navigator = ({
           className="block h-full min-h-0 w-full flex-1 border-0"
         />
       </div>
-    </SwipeableDrawer>
+    </Drawer>
   );
 };
 
@@ -207,6 +211,7 @@ const injectStyles = (
     iframeDocument.head.appendChild(styleElement);
   }
   styleElement.textContent = `
+    html { overscroll-behavior-y: contain; }
     ul { padding: 0; margin: 0; }
     li { list-style-type: none; margin: 10px 0; color: ${isDarkMode ? 'white' : 'black'}; }
     a {

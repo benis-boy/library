@@ -1523,9 +1523,11 @@ export const NavigatorGestureRemainsIndependentOfHeaderRecovery: Story = {
         await expectControls(false, false);
       });
 
-      await step('A deliberate left-edge gesture opens only the navigator', async () => {
+      await step('The edge stays native; a deliberate inset gesture opens only the navigator', async () => {
         const surface = await findRevealSurface('navigator');
         await dispatchTouchGesture(surface, { x: 2, y: 280 }, { x: 242, y: 280 });
+        await expectControls(false, false);
+        await dispatchTouchGesture(surface, { x: 80, y: 280 }, { x: 242, y: 280 });
         await expectControlOpen('navigator');
         expect(getControl('header').dataset.readerControlOpen).toBe('false');
         const backdrop = document.querySelector<HTMLElement>('.MuiBackdrop-root');
@@ -1609,7 +1611,8 @@ export const CanceledNavigatorGestureLeavesReadingUsable: Story = {
       await enterReaderModeNaturally();
       const scroller = getScroller();
       const surface = await findRevealSurface('navigator');
-      await dispatchTouchGesture(surface, { x: 2, y: 280 }, { x: 8, y: 280 }, true);
+      await dispatchTouchGesture(surface, { x: 80, y: 280 }, { x: 230, y: 280 }, true);
+      await dispatchTouchGesture(surface, { x: 80, y: 280 }, { x: 120, y: 280 });
       await expectControls(false, false, 'After an unqualified navigator gesture is canceled');
 
       const before = scroller.scrollTop;

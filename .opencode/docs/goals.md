@@ -115,3 +115,16 @@ Entering unobstructed reading requires no manual navigator dismissal.
 **Approved outcome — partial**
 
 **Given** a reader opening a notification, comment or attachment, or waiting for a chapter, **when** they dismiss the overlay, retry a failed load or select another chapter, **then** the intended destination remains usable, stale results do not take over and the reader can scroll again without a reload.
+
+## G3 — Navigate a book without stepping through chapters
+**Approved outcome — done**
+
+### G3.1 — Find the current chapter
+**Fact — done**
+
+**Given** a loaded chapter, **when** the reader opens the navigator, including after changing chapters, **then** the current book’s list highlights the current chapter, not the previous one.
+
+### G3.2 — Jump directly by touch
+**Fact — done**
+
+**Given** a mobile reader with the header visible, **when** they tap the navigator button and choose another accessible chapter, **then** the drawer closes and the route and displayed content match that choice, without a swipe or intermediate chapter visits.

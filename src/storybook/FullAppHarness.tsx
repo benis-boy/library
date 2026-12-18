@@ -286,10 +286,11 @@ export const FullAppHarness = ({
     const restoreSecureChapterFetch = installSecureChapterFetchMock(window.fetch.bind(window));
     // Different mock datasets reuse the same chapter and signed-in reader.
     // Never reuse another story's cached thread promise for that identity.
-    if (commentsApiMockState) commentLoadCache.clear();
-    const restoreCommentsApiFetch = commentsApiMockState
-      ? installCommentsApiMock(window.fetch.bind(window), commentsApiMockState)
-      : undefined;
+    commentLoadCache.clear();
+    const restoreCommentsApiFetch = installCommentsApiMock(window.fetch.bind(window), commentsApiMockState ?? {
+      notificationsBySignedUser: {},
+      threadsByLocationKey: {},
+    });
 
     resetAppStorage();
     if (selectedBook) {
@@ -309,8 +310,8 @@ export const FullAppHarness = ({
 
     return () => {
       setIsReady(false);
-      restoreCommentsApiFetch?.();
-      if (commentsApiMockState) commentLoadCache.clear();
+      restoreCommentsApiFetch();
+      commentLoadCache.clear();
       restoreSecureChapterFetch();
       restoreBookFixtureFetch();
       resetAppStorage();

@@ -432,6 +432,28 @@ const visitChapterFromNavigator = async (page, chapter, previousFingerprint) => 
   return fingerprint;
 };
 
+for (const [direction, from, to] of [['forward', firstChapter, lastChapter], ['backward', lastChapter, firstChapter]]) {
+  test(`G3 — jump ${direction} by touch`, async t => {
+    const { page, fingerprint } = await createReader(t, from);
+    const openAt = async chapter => {
+      await page.getByRole('button', { name: 'Toggle chapter navigator' }).tap();
+      await waitForControlState(page, true, true);
+      const nav = page.frameLocator('iframe[title="External HTML"]');
+      const highlighted = nav.locator('a.highlight');
+      await highlighted.filter({ hasText: chapter.title }).waitFor({ state: 'visible', timeout: 5000 });
+      assert.equal(await highlighted.count(), 1);
+      return nav;
+    };
+    const nav = await openAt(from);
+    await nav.getByRole('link', { name: to.title }).tap();
+    const arrived = await waitForChapter(page, to, fingerprint);
+    await waitForControlState(page, true, false);
+    await openAt(to);
+    await page.reload();
+    assert.equal(await waitForChapter(page, to), arrived, 'direct route and tapped link must show identical content');
+  });
+}
+
 // Compare the actual passage, not a scroll percentage. Keep chapter text in
 // the browser and return only the paragraph index and viewport geometry.
 const passage = (page, index) => page.evaluate((index) => {
@@ -500,6 +522,50 @@ test('G2.1 — dismiss the navigator and rotate both ways without losing prose',
   }
   await scrollContent(cdp, page, 'down', 260);
   await expectHeaderHiddenPaint(page);
+});
+
+test('G3 — native picker bypasses unavailable navigator HTML', async t => {
+  let interrupted = false;
+  const { page, fingerprint } = await createReader(t, firstChapter, { beforeRead: url => {
+    if (url.pathname.endsWith('/SoWB_navigation.html')) {
+      interrupted = true;
+      return 'interrupt';
+    }
+  } });
+  const picker = page.getByRole('combobox', { name: 'Jump to chapter' });
+  await picker.tap({ trial: true });
+  assert.ok(interrupted);
+  await picker.selectOption(lastChapter.chapterId);
+  await waitForChapter(page, lastChapter, fingerprint);
+  await waitForControlState(page, true, false);
+});
+
+test('G3 — inset swipe and isolated drawer dismissal preserve the passage', async t => {
+  const { page, cdp } = await createReader(t);
+  await scrollContent(cdp, page, 'down', 350);
+  await expectHeaderHiddenPaint(page);
+  const original = await passage(page);
+  const swipe = (x, end, cancel = false) => touchDrag(cdp, page, { x, y: 320 }, { x: end, y: 320 }, { cancel });
+  await swipe(12, 210);
+  await swipe(90, 140);
+  await swipe(90, 230, true);
+  await waitForControlState(page, false, false);
+  for (const dismiss of ['list', 'backdrop', 'tap', 'close']) {
+    await swipe(90, 230);
+    await waitForControlState(page, false, true);
+    const close = page.getByRole('button', { name: 'Close chapter navigator' });
+    await close.tap({ trial: true });
+    if (dismiss === 'list') await swipe(184, 88);
+    if (dismiss === 'backdrop') await swipe(325, 250);
+    if (dismiss === 'tap') await page.touchscreen.tap(310, 320);
+    if (dismiss === 'close') await close.tap();
+    await waitForControlState(page, false, false);
+    await control(page, 'navigator').waitFor({ state: 'hidden' });
+    await expectPassage(page, original);
+  }
+  await scrollContent(cdp, page, 'up', 200);
+  await waitForControlState(page, true, false);
+  await openChapterNavigator(page);
 });
 
 const secondChapterRequest = url => decodeURIComponent(url.pathname).endsWith(chapters[1].chapter.replace(/\\/g, '/'));

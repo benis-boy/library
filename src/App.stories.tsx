@@ -357,7 +357,9 @@ type StoryPlayContext = Parameters<StoryPlay>[0];
 
 export const ChangingBooksUpdatesTitleAndNavigator: Story = {
   name: '1. Changing books updates title and navigator',
+  tags: ['navigator-chapter-flow-reliability-regression'],
   args: {
+    commentsApiMockState: { notificationsBySignedUser: {}, threadsByLocationKey: {} },
     storageState: {
       SELECTED_BOOK: 'PSSJ',
       PSSJ_SELECTED_CHAPTER: pssjFirstChapter.chapterId,
@@ -456,6 +458,7 @@ export const NavigatorSelectionAndNextChapterFlow: Story = {
   name: '4. Navigator selection and next chapter flow in WtDR',
   tags: ['navigator-chapter-flow-reliability-regression'],
   args: {
+    commentsApiMockState: { notificationsBySignedUser: {}, threadsByLocationKey: {} },
     initialHash: getChapterHash(wtdrFirstChapter),
     storageState: {
       SELECTED_BOOK: 'WtDR',
@@ -643,6 +646,7 @@ export const TouchNavigatorStartsVisible: Story = {
   name: '11. Touch navigator starts closed and has an accessible toggle',
   tags: ['navigator-touch-regression', 'navigator-touch-policy-regression', 'mobile-reader-g1'],
   args: {
+    commentsApiMockState: { notificationsBySignedUser: {}, threadsByLocationKey: {} },
     simulateTouch: true,
     initialHash: '#/',
     storageState: {
@@ -695,7 +699,7 @@ export const TouchNavigatorStartsVisible: Story = {
       });
 
       const touchAt = (clientX: number) => new Touch({ identifier: 1, target: revealSurface, clientX, clientY: 180 });
-      const startTouch = touchAt(2);
+      const startTouch = touchAt(80);
       const endTouch = touchAt(170);
       fireEvent.touchStart(revealSurface, { touches: [startTouch], changedTouches: [startTouch] });
       fireEvent.touchMove(revealSurface, { touches: [endTouch], changedTouches: [endTouch] });
@@ -725,6 +729,7 @@ export const DesktopReaderWheelRecoversAtTheClampedTop: Story = {
   name: '11a. Desktop reader wheel recovery qualifies at the clamped top',
   tags: ['mobile-reader-g1', 'header-feedback-regression'],
   args: {
+    commentsApiMockState: { notificationsBySignedUser: {}, threadsByLocationKey: {} },
     simulateTouch: false,
     initialHash: '#/',
     storageState: {
@@ -979,6 +984,7 @@ export const TouchHeaderControlsMatchAt375x812: Story = {
   name: '13. Touch header controls match at 375x812',
   tags: ['navigator-touch-regression', 'mobile-reader-g1'],
   args: {
+    commentsApiMockState: { notificationsBySignedUser: {}, threadsByLocationKey: {} },
     simulateTouch: true,
     initialHash: getChapterHash(wtdrFirstChapter),
     storageState: {
@@ -993,6 +999,7 @@ export const TouchHeaderControlsMatchAt390x844: Story = {
   name: '14. Touch header controls match at 390x844',
   tags: ['navigator-touch-regression', 'mobile-reader-g1'],
   args: {
+    commentsApiMockState: { notificationsBySignedUser: {}, threadsByLocationKey: {} },
     simulateTouch: true,
     initialHash: getChapterHash(wtdrFirstChapter),
     storageState: {
@@ -1179,6 +1186,7 @@ export const IOSNavigatorUsesToggleAndLeavesEdgeSwipeForBrowser: Story = {
   name: '19. Simulated iOS navigator opens by toggle, not edge swipe',
   tags: ['navigator-ios-policy-regression', 'header-compatibility-regression'],
   args: {
+    commentsApiMockState: { notificationsBySignedUser: {}, threadsByLocationKey: {} },
     simulateTouch: true,
     simulateIOS: true,
     initialHash: getChapterHash(wtdrFirstChapter),
@@ -1216,6 +1224,17 @@ export const IOSNavigatorUsesToggleAndLeavesEdgeSwipeForBrowser: Story = {
         expect(document.querySelector('iframe[title="External HTML"]')).toBeVisible();
         expect(document.querySelector('[data-reader-control="navigator"]')?.getAttribute('data-reader-control-open')).toBe('true');
       });
+    });
+    await step('A single list choice skips the intervening chapter and closes the drawer', async () => {
+      const frame = await getNavigatorFrame(document.body);
+      const link = Array.from(frame.contentDocument?.querySelectorAll('a') ?? []).find(a => a.textContent?.includes(wtdrThirdChapter.title));
+      if (!link) throw new Error('Missing third chapter link');
+      fireEvent.click(link);
+      await waitFor(() => expect(frame).not.toBeVisible());
+      await expectReaderHash(getChapterHash(wtdrThirdChapter));
+      await userEvent.click(await canvas.findByRole('button', { name: 'Toggle chapter navigator' }));
+      await waitFor(() => expect(frame).toBeVisible());
+      await verifyChapter(document.body, wtdrThirdChapter);
     });
   },
 };

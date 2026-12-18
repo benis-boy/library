@@ -13,7 +13,7 @@ import { LibraryProvider } from './context/LibraryProvider';
 import { PatreonProvider } from './context/PatreonProvider';
 import { setReaderScroll } from './storage/appStorage';
 import { capturePassage } from './readerPassage';
-import { useReaderEdgeReveal } from './hooks/useReaderEdgeReveal';
+import { useNavigatorSwipe } from './hooks/useNavigatorSwipe';
 import { useReaderHeaderMotion } from './hooks/useReaderHeaderMotion';
 
 const Homepage = lazy(() => import('./components/homepage').then((module) => ({ default: module.Homepage })));
@@ -42,8 +42,6 @@ export function InnerApp() {
   const isReaderRoute = location.pathname.startsWith('/reader/');
   const isGalleryRoute = location.pathname === ROUTE_PATHS.gallery;
   const hasTouch = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
-  const isIosDevice = /iPad|iPhone|iPod/i.test(navigator.userAgent) ||
-    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   const [isNavigatorVisible, setIsNavigatorVisible] = useState(() => !hasTouch);
   const [galleryTagOptions, setGalleryTagOptions] = useState<GalleryTagOption[]>([]);
   const previousReaderRouteRef = useRef(isReaderRoute);
@@ -242,12 +240,11 @@ export function InnerApp() {
     [activeReaderRoute, saveReaderScrollNow]
   );
 
-  const revealNavigator = useCallback(() => setIsNavigatorVisible(true), []);
-  const edgeRevealHandlers = useReaderEdgeReveal({
-    rootRef: appRootRef,
-    enabled: hasTouch && isReaderRoute && !isHeaderVisible && !isNavigatorVisible,
-    allowNavigator: !isIosDevice,
-    onRevealNavigator: revealNavigator,
+  useNavigatorSwipe({
+    rootRef: isNavigatorVisible ? drawerRef : appRootRef,
+    enabled: hasTouch && !isGalleryRoute && (isNavigatorVisible || (isReaderRoute && !isHeaderVisible)),
+    open: isNavigatorVisible,
+    setOpen: setIsNavigatorVisible,
   });
 
   const [drawerWidth, setDrawerWidth] = useState(0);
@@ -302,7 +299,7 @@ export function InnerApp() {
   }, [saveReaderScrollNow]);
 
   return (
-    <div ref={appRootRef} className="w-full h-full" data-reader-reveal-surface="true" {...edgeRevealHandlers}>
+    <div ref={appRootRef} className="w-full h-full" data-reader-reveal-surface="true">
       <WebsiteHeader
         isHeaderVisible={isHeaderVisible}
         isReaderRoute={isMotionReaderRoute}

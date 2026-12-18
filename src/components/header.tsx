@@ -1,6 +1,7 @@
 import { Fragment, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { LibraryContext } from '../context/LibraryContext';
+import { type ChapterNavigationEntry, getReaderRoute, LibraryContext, loadNavigationChapters } from '../context/LibraryContext';
+import type { SourceType } from '../constants';
 import { PatreonContext } from '../context/PatreonContext';
 import { Box, useMediaQuery, useTheme } from '@mui/material';
 import basicBookData from '../basicBookData';
@@ -10,6 +11,37 @@ import { getHeaderHeightPx } from '../header-layout';
 import { READER_HEADER_SETTLE_TRANSITION_MS } from '../hooks/useReaderHeaderMotion';
 
 const navigationButtonClassName = 'bg-[#BE3144] h-11 w-11 flex shrink-0 items-center justify-center';
+
+// A native picker remains usable without the drawer document or its link messages.
+function ChapterPicker({ book, current, onPick }: { book: SourceType; current?: string; onPick: () => void }) {
+  const [entries, setEntries] = useState<ChapterNavigationEntry[]>([]);
+  const navigate = useNavigate();
+  useEffect(() => {
+    let active = true;
+    void loadNavigationChapters(book).then(chapters => {
+      if (active) setEntries(chapters);
+    }).catch(() => { /* The HTML navigator remains independent of metadata failure. */ });
+    return () => { active = false; };
+  }, [book]);
+  if (!entries.length) return null;
+  const selected = current && entries.find(entry => entry.chapter === current || entry.chapterId === current);
+  return (
+    <>
+      <span aria-hidden="true"> ▾</span>
+      <select aria-label="Jump to chapter" className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+        value={selected ? selected.chapterId ?? selected.chapter : ''}
+        onChange={event => {
+          onPick();
+          navigate(getReaderRoute(book, event.target.value));
+        }}>
+        <option disabled value="">Jump to chapter</option>
+        {entries.map(entry => (
+          <option key={entry.chapter} value={entry.chapterId ?? entry.chapter}>{entry.title}</option>
+        ))}
+      </select>
+    </>
+  );
+}
 
 const WebsiteHeader = ({
   isHeaderVisible,
@@ -117,7 +149,7 @@ const WebsiteHeader = ({
 
   if (!lContext) return <Fragment />;
   if (!pContext) return <Fragment />;
-  const { libraryData: { selectedBook } } = lContext;
+  const { libraryData: { selectedBook, selectedChapter } } = lContext;
   const { handleLogin, handleLogout } = pContext;
   const title = basicBookData.find((bbd) => bbd.id === selectedBook)?.title ?? 'Error - book not found';
 
@@ -223,12 +255,12 @@ const WebsiteHeader = ({
             <img src="assets/pfp_patreon.png" alt="Patreon" width="36" height="36" className="inline" />
           </button>
         </div>
-        <h1
-          id="bookTitle"
-          className="text-center flex-grow text-gray-200 text-2xl lg:text-3xl font-bold portrait:text-[14px]"
-        >
-          {title}
-        </h1>
+        <div className="relative flex min-h-11 flex-grow items-center justify-center text-center text-gray-200 focus-within:outline">
+          <h1 id="bookTitle" className="text-2xl lg:text-3xl font-bold portrait:text-[14px]">{title}</h1>
+          {hasTouch && isReaderRoute && selectedBook && (
+            <ChapterPicker key={selectedBook} book={selectedBook} current={selectedChapter} onPick={() => setNavigatorVisible(false)} />
+          )}
+        </div>
         <div id="patreon-section" className="flex items-center">
           {!isLoggedIn && (
             <button id="patreon-login" className="bg-[#BE3144] px-4 py-1" onClick={handleLogin}>

@@ -183,7 +183,7 @@ const loadNavigationChaptersFromMetadata = async (book: SourceType): Promise<Cha
     .filter((entry): entry is ChapterNavigationEntry => !!entry);
 };
 
-const loadNavigationChapters = async (book: SourceType): Promise<ChapterNavigationEntry[]> => {
+export const loadNavigationChapters = async (book: SourceType): Promise<ChapterNavigationEntry[]> => {
   const cached = chapterMetadataCache.get(book);
   if (cached) {
     return cached;
