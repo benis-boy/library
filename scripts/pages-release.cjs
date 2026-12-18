@@ -140,4 +140,4 @@ if (require.main === module) {
   release(mode === 'publish').then(console.log).catch(error => { console.error(error.message); process.exitCode = 1; });
 }
 
-module.exports = { checkCollection, sourceRevision, validate, release, command };
+module.exports = { checkCollection, sourceRevision, validate, release, command, remote };

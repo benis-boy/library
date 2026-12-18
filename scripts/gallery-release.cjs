@@ -22,12 +22,13 @@ function validateGallery(root, dist) {
   check(ledger.version === 1 && [baseline, approved].every(value =>
     value && typeof value === 'object' && !Array.isArray(value)), 'invalid approval ledger');
 
-  const galleries = [path.join(root, 'public/assets/gallery'), path.join(dist, 'assets/gallery')];
+  const galleries = [path.join(root, 'public/assets/gallery')];
+  if (dist !== undefined) galleries.push(path.join(dist, 'assets/gallery'));
   const manifests = galleries.map(dir => {
     checkDirectory(dir, ['gallery.json'], ['full', 'thumb']);
     return fs.readFileSync(path.join(dir, 'gallery.json'));
   });
-  check(manifests[0].equals(manifests[1]), 'built gallery.json differs from source');
+  if (dist !== undefined) check(manifests[0].equals(manifests[1]), 'built gallery.json differs from source');
   const { version, images, dashboardTileImageIds = [] } = JSON.parse(manifests[0].toString('utf8'));
   check(version === 1 && Array.isArray(images) && images.length, 'invalid or empty manifest');
 

@@ -36,18 +36,15 @@ The intended outcomes are reliable updates to the library, reader, gallery, sett
 
 ## 2. Safe common workflow
 
-1. **Inspect before touching the index.** From the repository root, review all of:
+1. **Run the automatic preflight before touching the index.** From the repository root, run:
 
    ```powershell
-   git status --short
-   git diff
-   git diff --cached
-   git branch --show-current
-   git remote -v
-   git log --oneline -10
+   npm run preflight:release
    ```
 
-   Confirm the current branch and remote are the intended ones. Review both staged and unstaged changes, generated outputs, ignored secret/config files, and the exact deployment target. Existing staged work belongs to its owner: do not silently include it in another release. If you cannot cleanly separate the index, stop and ask the owner before committing.
+   This is a read-only, offline first step for humans and automation. It reports the branch, configured origin, scope against the cached `origin/<branch>` ref, staged/unstaged/untracked paths, and unusual public, private, Netlify or gallery paths. It checks Git diff warnings, local release prerequisites and the source gallery without building or launching browsers. **On nonzero exit, use the `FAIL:` lines on stdout to resolve the blockers; do not stage, push, or deploy past them.** A `REVIEW:` line identifies a decision the script cannot make.
+
+   On success, review the actual diffs and new files listed in the report before staging. Confirm the named branch and target are what the requester intended. The preflight does not certify secrets are absent, refresh the remote state, or grant gallery/backend approval. It is not a second run of the full release gate; `npm run deploy` still verifies the actual remote ref, runs the checks and verifies the live files.
 
 2. **Regenerate only when the selected recipe requires it.** Read the impact notes below first; generation commands can delete/overwrite files. Do not use `--commit` as a shortcut.
 
