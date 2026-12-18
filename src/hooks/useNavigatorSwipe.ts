@@ -1,15 +1,13 @@
 import { useEffect } from 'react';
 
-const EDGE_GUTTER = 48;
 const OPEN_DISTANCE = 80;
 const CLOSE_DISTANCE = 44;
 
 // Observe rather than cancel panning. A canceled contact (including OS takeover)
 // never commits. The modal stays over the prose until the closing finger lifts.
-export function useNavigatorSwipe({ rootRef, enabled, open, setOpen, allowLeftEdge }: {
+export function useNavigatorSwipe({ rootRef, enabled, open, setOpen }: {
   rootRef: React.RefObject<HTMLDivElement | null>;
   enabled: boolean;
-  allowLeftEdge: boolean;
   open: boolean;
   setOpen: (open: boolean) => void;
 }) {
@@ -33,7 +31,7 @@ export function useNavigatorSwipe({ rootRef, enabled, open, setOpen, allowLeftEd
         if (!open && !frame && target !== root && !target.closest?.('.app-scroll-container')) return;
         const touch = event.touches[0];
         const { x, y } = point(touch);
-        if (x < (allowLeftEdge ? 0 : EDGE_GUTTER) || x > innerWidth - EDGE_GUTTER || y < 48 || y > innerHeight - 32) return;
+        if (y < 48 || y > innerHeight - 32) return;
         start = { id: touch.identifier, x, y, lastX: x, lastY: y };
       };
       const track = (event: TouchEvent) => {
@@ -94,5 +92,5 @@ export function useNavigatorSwipe({ rootRef, enabled, open, setOpen, allowLeftEd
       detachFrame?.();
       detachRoot();
     };
-  }, [allowLeftEdge, enabled, open, rootRef, setOpen]);
+  }, [enabled, open, rootRef, setOpen]);
 }

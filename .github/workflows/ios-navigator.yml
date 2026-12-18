@@ -1,0 +1,44 @@
+name: Record Safari navigator conflict
+
+# A diagnostic branch can run this without installing a workflow on the default branch.
+on:
+  push:
+    branches: [diagnostics/ios-navigator]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  record:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build the checked-out reader
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+      - name: Install isolated native gesture driver
+        run: |
+          export APPIUM_HOME="$RUNNER_TEMP/appium-home"
+          echo "APPIUM_HOME=$APPIUM_HOME" >> "$GITHUB_ENV"
+          cd "$RUNNER_TEMP"
+          npm install --global appium@3.9.1 --no-audit --no-fund
+          appium driver install xcuitest@10.43.1
+      - name: Capture control and reader in iPhone Safari
+        timeout-minutes: 12
+        run: bash scripts/ios-navigator/record.sh
+      - name: Save visual evidence even if the control failed
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: safari-navigator-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/safari-evidence/
+          retention-days: 3
+          if-no-files-found: warn

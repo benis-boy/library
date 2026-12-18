@@ -2,7 +2,6 @@ import { Dialog } from '@mui/material';
 import { Fragment, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { getGalleryManifestPath } from '../cacheVersioning';
-import { navigatorExperiment } from '../navigatorExperiment';
 import { CommentSection } from '../comments/comment-section';
 import { fetchPageCommentSummary } from '../comments/comments-api';
 import { PageLocationId, ThreadLocationId } from '../comments/dataModel';
@@ -1056,8 +1055,7 @@ const injectStyles = (
       }
       styleElement.textContent = `
         html, body {
-          ${navigatorExperiment.selective ? 'touch-action: pan-y pinch-zoom;' : ''}
-          ${navigatorExperiment.overscroll ? 'overscroll-behavior-x: none;' : ''}
+          ${'ontouchstart' in window || navigator.maxTouchPoints > 0 ? 'overscroll-behavior-x: none;' : ''}
           margin: 0;
           padding: 0;
           overflow: hidden;
