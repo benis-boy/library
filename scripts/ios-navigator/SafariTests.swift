@@ -25,7 +25,7 @@ final class SafariTests: XCTestCase {
     private func drag(_ name: String, right: Bool, inset: Bool = false, partial: Bool = false) {
         let width = safari.frame.width
         let start: CGFloat = inset ? 0.42 : 1 / width
-        let end: CGFloat = inset ? 0.74 : (partial ? 0.27 : 0.84)
+        let end: CGFloat = inset ? 0.74 : (partial ? 0.38 : 0.84)
         func point(_ fraction: CGFloat) -> XCUICoordinate {
             safari.coordinate(withNormalizedOffset: CGVector(dx: right ? fraction : 1 - fraction, dy: 0.56))
         }
@@ -34,7 +34,7 @@ final class SafariTests: XCTestCase {
         print("PROBE: begin \(name)")
         point(start).press(forDuration: 0.04, thenDragTo: point(end),
                            withVelocity: XCUIGestureVelocity(rawValue: 420),
-                           thenHoldForDuration: partial ? 1.2 : 0.2)
+                           thenHoldForDuration: partial ? 2.5 : 0.2)
         Thread.sleep(forTimeInterval: 1.2)
         snapshot(name)
     }
@@ -45,7 +45,17 @@ final class SafariTests: XCTestCase {
         XCTAssertTrue(safari.wait(for: .runningForeground, timeout: 30))
         let link = safari.links["Show orange page"].firstMatch
         require(link, "blue control")
+        // AX can expose a link before the first complete frame is recorded.
+        // Let Safari paint the page it will use as the Back snapshot.
+        Thread.sleep(forTimeInterval: 2)
         snapshot("blue")
+    }
+
+    private func openOrange() {
+        safari.links["Show orange page"].firstMatch.tap()
+        require(safari.links["Open reader"].firstMatch, "orange control")
+        Thread.sleep(forTimeInterval: 3)
+        snapshot("orange")
     }
 
     private func finish() {
@@ -58,9 +68,7 @@ final class SafariTests: XCTestCase {
         start()
         let blue = safari.links["Show orange page"].firstMatch
         let orange = safari.links["Open reader"].firstMatch
-        blue.tap()
-        require(orange, "orange control")
-        snapshot("orange")
+        openOrange()
         drag("partial-back", right: true, partial: true)
         require(orange, "orange after cancelled Back")
         drag("back", right: true)
@@ -73,10 +81,8 @@ final class SafariTests: XCTestCase {
 
     func testReader() {
         start()
-        safari.links["Show orange page"].firstMatch.tap()
-        let open = safari.links["Open reader"].firstMatch
-        require(open, "reader link")
-        open.tap()
+        openOrange()
+        safari.links["Open reader"].firstMatch.tap()
         let toggle = safari.buttons["Toggle chapter navigator"].firstMatch
         let close = safari.buttons["Close chapter navigator"].firstMatch
         require(toggle, "navigator toggle")
